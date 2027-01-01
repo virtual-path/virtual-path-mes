@@ -26,23 +26,23 @@
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",
-    "axios": "^1.22.0",
-    "dompurify": "^3.5.1",
+    "axios": "^1.23.0",
+    "dompurify": "^3.5.2",
     "echarts": "^6.1.0",
     "element-plus": "^2.14.10",
-    "marked": "^18.4.2",
+    "marked": "^18.4.4",
     "nprogress": "^0.2.0",
     "pinia": "^2.3.0",
-    "three": "^0.187.0",
+    "three": "^0.188.0",
     "vue": "^3.5.48",
     "vue-echarts": "^8.4.0",
-    "vue-i18n": "^11.5.2",
+    "vue-i18n": "^11.7.2",
     "vue-router": "^4.6.5"
   },
   "devDependencies": {
     "@types/nprogress": "^0.2.3",
-    "@types/three": "^0.187.0",
-    "@typescript-eslint/eslint-plugin": "^8.76.0",
+    "@types/three": "^0.188.0",
+    "@typescript-eslint/eslint-plugin": "^8.79.0",
     "@typescript-eslint/parser": "^8.76.0",
     "@vitejs/plugin-vue": "^6.1.2",
     "eslint": "^8.57.0",
@@ -55,6 +55,6 @@
     "typescript": "~5.9.3",
     "vite": "^6.4.6",
     "vitest": "^5.1.2",
-    "vue-tsc": "^3.4.3"
+    "vue-tsc": "^3.4.5"
   }
 }
