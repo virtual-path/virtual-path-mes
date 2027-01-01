@@ -2,7 +2,7 @@
 # 仅含 src/ 实际 import 的包，无 torch/CUDA：
 #   RAG 知识库 = TF-IDF（numpy/scikit-learn）
 #   模型推理 = LightGBM / XGBoost / ONNX Runtime（CPU）
-fastapi==0.168.3
+fastapi==0.170.1
 uvicorn[standard]==0.58.0
 lightgbm==4.7.0
 xgboost==2.1.4
