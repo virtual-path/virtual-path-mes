@@ -102,7 +102,7 @@ public class RedisTokenBlacklistChecker implements TokenBlacklistChecker {
         }
     }
 
-    /** 计算 Redis Key 使用的 SHA-256 十六进制摘要（摘要算法不可用时退化为 hashCode） */
+    /** 计算 Redis Key 使用的 SHA-256 十六进制摘要（摘要算法不可用时 fail-fast） */
     static String sha256(String input) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -113,7 +113,7 @@ public class RedisTokenBlacklistChecker implements TokenBlacklistChecker {
             }
             return hex.toString();
         } catch (Exception e) {
-            return String.valueOf(input.hashCode());
+            throw new IllegalStateException("SHA-256 unavailable", e);
         }
     }
 }

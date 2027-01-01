@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using MesDeviceGateway.Config;
 using MesDeviceGateway.Models;
 using MesDeviceGateway.Protocols;
@@ -110,12 +111,14 @@ public sealed class DeviceCommandService
         }
 
         IDeviceProtocolAdapter? transient = null;
+        var usedActiveAdapter = false;
         try
         {
             IDeviceProtocolAdapter adapter;
             if (TryGetActiveAdapter(adapterConfig, deviceId, out var active))
             {
                 adapter = active;
+                usedActiveAdapter = true;
             }
             else
             {
@@ -153,7 +156,23 @@ public sealed class DeviceCommandService
             }
             catch (Exception ex)
             {
+                if (usedActiveAdapter && IsConnectivityFailure(ex))
+                {
+                    UnregisterActiveAdapter(adapterConfig, deviceId, adapter);
+                    _logger.LogWarning(ex,
+                        "Command {Key} for device {DeviceId} hit an I/O failure on the active adapter; adapter unregistered so the next attempt recreates it",
+                        key, deviceId);
+                }
+
                 write = DeviceWriteResult.Failed(value, null, $"device write failed: {ex.Message}");
+            }
+
+            if (usedActiveAdapter && !write.Acked && !adapter.IsConnected)
+            {
+                UnregisterActiveAdapter(adapterConfig, deviceId, adapter);
+                _logger.LogWarning(
+                    "Command {Key} for device {DeviceId} failed and the active adapter is no longer connected; adapter unregistered so the next attempt recreates it",
+                    key, deviceId);
             }
 
             var (status, response) = MapWriteResult(write, value);
@@ -204,6 +223,28 @@ public sealed class DeviceCommandService
         }
 
         adapter = null!;
+        return false;
+    }
+
+    private void UnregisterActiveAdapter(AdapterConfig config, string requestedDeviceId, IDeviceProtocolAdapter adapter)
+    {
+        _activeAdapters.Unregister(config.DeviceId, adapter);
+        if (!string.Equals(config.DeviceId, requestedDeviceId, StringComparison.OrdinalIgnoreCase))
+        {
+            _activeAdapters.Unregister(requestedDeviceId, adapter);
+        }
+    }
+
+    private static bool IsConnectivityFailure(Exception ex)
+    {
+        for (var current = ex; current != null; current = current.InnerException)
+        {
+            if (current is IOException or SocketException or TimeoutException)
+            {
+                return true;
+            }
+        }
+
         return false;
     }
 

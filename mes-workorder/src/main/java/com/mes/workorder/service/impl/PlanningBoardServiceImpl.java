@@ -412,6 +412,7 @@ public class PlanningBoardServiceImpl implements PlanningBoardService {
                 .collect(Collectors.groupingBy(ScheduleItem::getWorkOrderId));
 
         int seq = 0;
+        if (dto.getGroups() != null) {
         for (PlanningSaveOrderDTO.EquipmentOrder group : dto.getGroups()) {
             if (group.getEquipmentId() == null) {
                 continue;
@@ -422,6 +423,12 @@ public class PlanningBoardServiceImpl implements PlanningBoardService {
                 WorkOrder wo = orderMap.get(id);
                 if (wo == null) {
                     continue;
+                }
+                List<ScheduleItem> existingItems = itemsByOrder.getOrDefault(id, Collections.emptyList());
+                for (ScheduleItem it : existingItems) {
+                    if (STATUS_FROZEN.equals(it.getStatus()) || STATUS_RELEASED.equals(it.getStatus())) {
+                        throw new IllegalStateException("工单已冻结或已下发，不允许调整排程: " + id);
+                    }
                 }
                 seq++;
                 UpdateWrapper<WorkOrder> uw = new UpdateWrapper<WorkOrder>()
@@ -444,6 +451,7 @@ public class PlanningBoardServiceImpl implements PlanningBoardService {
                 }
                 writeLog(id, null, "ASSIGN", "整单排产到设备" + group.getEquipmentId());
             }
+        }
         }
         if (dto.getUnassignedOrderIds() != null) {
             for (Long id : dto.getUnassignedOrderIds()) {

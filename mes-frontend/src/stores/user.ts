@@ -15,10 +15,12 @@ export const useUserStore = defineStore('user', () => {
    */
   async function login(username: string, password: string, remember = true) {
     const res = await loginApi({ username, password })
-    if (res.data) {
-      token.value = res.data.token
-      setToken(res.data.token, remember)
+    const nextToken = res?.data?.token
+    if (!nextToken) {
+      throw new Error('Login response missing token')
     }
+    token.value = nextToken
+    setToken(nextToken, remember)
     return res.data
   }
 

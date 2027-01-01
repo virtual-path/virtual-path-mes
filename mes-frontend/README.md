@@ -23,7 +23,7 @@ MES management console built with Vue 3 + TypeScript + Vite.
 
 | Route | Page | AI Assistant Scenario |
 |------|------|------------|
-| `/login` | Login page (graphical captcha / enterprise announcement carousel / system status check / demo accounts) | — |
+| `/login` | Login page (graphical captcha / enterprise announcement carousel / system status check) | — |
 | `/dashboard` | Dashboard (real-time 3D factory overview twin + AI insights + system health monitoring) | — |
 | `/device` | Device monitoring (list + 3D digital twin) | Device health / alarm handling / trend prediction / auto work-order creation |
 | `/alarm` | Alarm center (level distribution / time-slot charts / batch operations / export / AI analysis in details) | Alarm distribution / root cause localization / handling priority |
@@ -48,7 +48,7 @@ MES management console built with Vue 3 + TypeScript + Vite.
 - **Permissions**: route guards + `v-permission` directive + menu filtering by permission code; routes/menus are aligned with backend read permissions (`dashboard`, `device:view`, `report:view`, `basic:view`, `inventory:view`)
 - **Production security headers**: container nginx sends `Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy` on HTML, API and static responses
 - **AI input check**: basic-data edit dialogs call the AI service form-check endpoint for field / range / cross-field validation with optional LLM review, falling back to local rules if the service is unavailable
-- **WebSocket**: singleton + reference counting + automatic reconnection, same-origin gateway `/api/ws/dashboard?token=` (token via `Sec-WebSocket-Protocol`); the plant twin consumes `twin.point.update` messages (batched `updates[]`) from the same channel
+- **WebSocket**: singleton + reference counting + automatic reconnection, same-origin gateway `/api/ws/dashboard` (token passed via `Sec-WebSocket-Protocol`, not the query string); the plant twin consumes `twin.point.update` messages (batched `updates[]`) from the same channel
 - **Themes**: light/dark switching (Pinia + CSS variables)
 
 ## Reusable Components

@@ -23,7 +23,10 @@ public class JdkWebhookTransport implements WebhookTransport {
     @Override
     public WebhookResponse send(String url, Map<String, String> headers, String body) {
         try {
-            HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
+            URI uri = URI.create(url);
+            // Defense-in-depth SSRF guard (subscription validation should also block these).
+            WebhookSubscriptionService.assertSafeWebhookDestination(uri);
+            HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
                     .timeout(Duration.ofSeconds(10))
                     .POST(HttpRequest.BodyPublishers.ofString(body == null ? "" : body));
             if (headers != null) {
@@ -31,6 +34,12 @@ public class JdkWebhookTransport implements WebhookTransport {
             }
             HttpResponse<String> response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
             return new WebhookResponse(response.statusCode(), response.body());
+        } catch (RuntimeException e) {
+            // Preserve clear BizException messages (e.g. SSRF block) for delivery logs.
+            if (e instanceof com.mes.common.exception.BizException) {
+                throw e;
+            }
+            throw new IllegalStateException("Webhook request failed: " + e.getMessage(), e);
         } catch (Exception e) {
             throw new IllegalStateException("Webhook request failed: " + e.getMessage(), e);
         }

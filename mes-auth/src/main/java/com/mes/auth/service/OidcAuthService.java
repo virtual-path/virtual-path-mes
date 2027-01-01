@@ -169,6 +169,7 @@ public class OidcAuthService {
         String subject = userInfo.path("sub").asText("");
         String preferredUsername = userInfo.path("preferred_username").asText("");
         String email = userInfo.path("email").asText("");
+        boolean emailVerified = isEmailVerified(userInfo);
         String name = userInfo.path("name").asText("");
         String username = preferredUsername;
         if (!StringUtils.hasText(username)) {
@@ -183,8 +184,11 @@ public class OidcAuthService {
         }
 
         User user = userMapper.selectByUsername(username);
-        if (user == null && StringUtils.hasText(email)) {
+        // Only link by email when IdP asserts a verified email to prevent account takeover.
+        if (user == null && StringUtils.hasText(email) && emailVerified) {
             user = findUserByEmail(email);
+        } else if (user == null && StringUtils.hasText(email) && !emailVerified) {
+            log.info("OIDC email present but not verified; skipping email-based account linking");
         }
         if (user == null) {
             if (!autoProvision) {
@@ -222,6 +226,26 @@ public class OidcAuthService {
         result.put("username", user.getUsername());
         result.put("role", user.getRole());
         return result;
+    }
+
+    private boolean isEmailVerified(JsonNode userInfo) {
+        if (userInfo == null) {
+            return false;
+        }
+        JsonNode node = userInfo.get("email_verified");
+        if (node == null || node.isNull()) {
+            return false;
+        }
+        if (node.isBoolean()) {
+            return node.asBoolean(false);
+        }
+        if (node.isTextual()) {
+            return "true".equalsIgnoreCase(node.asText("").trim());
+        }
+        if (node.isNumber()) {
+            return node.asInt(0) == 1;
+        }
+        return false;
     }
 
     private User findUserByEmail(String email) {

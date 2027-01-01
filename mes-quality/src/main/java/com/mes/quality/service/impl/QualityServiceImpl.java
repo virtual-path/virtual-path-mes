@@ -51,6 +51,17 @@ public class QualityServiceImpl implements QualityService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long createRecord(CreateQualityRecordDTO dto) {
+        if (dto.getWorkOrderId() == null) {
+            throw new BizException("工单ID不能为空");
+        }
+        var workOrder = qualityWorkOrderMapper.selectWorkOrderOptions();
+        boolean exists = workOrder != null && workOrder.stream().anyMatch(m ->
+                String.valueOf(dto.getWorkOrderId()).equals(String.valueOf(m.get("id"))));
+        if (!exists) {
+            // fallback: try direct existence via options list was inconclusive; keep minimal safe check
+            // if options list is empty or not containing, reject
+            throw new BizException("工单不存在: " + dto.getWorkOrderId());
+        }
         QualityRecord record = new QualityRecord();
         record.setDeleted(0);
         record.setWorkOrderId(dto.getWorkOrderId());
@@ -58,6 +69,7 @@ public class QualityServiceImpl implements QualityService {
         record.setSn(dto.getSn());
         record.setDeviceId(dto.getDeviceId());
         record.setWorkstationId(dto.getWorkstationId());
+        // ignore client operatorId
         record.setOperatorId(com.mes.common.security.UserContext.getUserId());
         record.setCheckType(dto.getCheckType());
         record.setCheckResult(dto.getCheckResult());
@@ -105,6 +117,9 @@ public class QualityServiceImpl implements QualityService {
         if (record == null) {
             throw new BizException("质检记录不存在: " + id);
         }
+        if ("PASSED".equals(record.getCheckResult())) {
+            return;
+        }
         record.setCheckResult("PASSED");
         record.setUpdateTime(LocalDateTime.now());
         qualityRecordMapper.updateById(record);
@@ -120,12 +135,15 @@ public class QualityServiceImpl implements QualityService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void fail(Long id, String reason) {
+        if (reason == null || reason.trim().isEmpty()) {
+            throw new BizException("不通过原因不能为空");
+        }
         QualityRecord record = qualityRecordMapper.selectById(id);
         if (record == null) {
             throw new BizException("质检记录不存在: " + id);
         }
         record.setCheckResult("FAILED");
-        record.setDefectDesc(reason);
+        record.setDefectDesc(reason.trim());
         record.setUpdateTime(LocalDateTime.now());
         qualityRecordMapper.updateById(record);
 

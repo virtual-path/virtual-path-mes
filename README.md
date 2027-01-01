@@ -56,9 +56,9 @@
 
 The platform ships with a complete bilingual experience (**English / 简体中文**): every page, dialog, chart, Element Plus component and AI response follows the selected interface language in real time — no page reload required.
 
-| 2,000+ | 10,000+/s | 6 | 95% | 2 | AI Agent |
+| Multi-device connectivity | Event-driven messaging | 6 | AI-assisted quality | 2 | AI Agent |
 |:---:|:---:|:---:|:---:|:---:|:---:|
-| Concurrent devices | MQTT / Kafka throughput | Java microservices | Quality prediction accuracy | Built-in languages | Tool-calling assistant |
+| MQTT device access | Kafka / MQTT pipeline | Java microservices | Prediction & SPC workflows | Built-in languages | Tool-calling assistant |
 
 ---
 
@@ -330,14 +330,19 @@ Frontend defaults to `http://localhost:3000`; if the port is busy it automatical
 ### Manual Start (Alternative)
 
 ```bash
-# 1) Build backend
+# 1) Prepare environment (required secrets + connection settings)
+#    Local Java services and the AI service auto-read the repository root .env.
+npm run dev:init
+# Ensure Docker infrastructure is running and the DB is initialized (see npm run dev / docs/DEVELOPMENT.md).
+
+# 2) Build backend
 mvn clean package -DskipTests
 
-# 2) Start infrastructure
+# 3) Start infrastructure
 docker compose up -d
 
-# 3) Start Java services (same JWT_SECRET everywhere; local services auto-read root .env)
-export JWT_SECRET=your-jwt-secret-at-least-32-chars-long
+# 4) Start Java services (all services must share the same JWT_SECRET; JWT_SECRET alone is not enough)
+#    Required: DB/Redis/Influx/MQTT settings in .env must match your running infra. Do not export only JWT_SECRET.
 java -jar mes-auth/target/mes-auth-1.0.0-SNAPSHOT.jar
 java -jar mes-workorder/target/mes-workorder-1.0.0-SNAPSHOT.jar
 java -jar mes-process/target/mes-process-1.0.0-SNAPSHOT.jar
@@ -345,10 +350,16 @@ java -jar mes-quality/target/mes-quality-1.0.0-SNAPSHOT.jar
 java -jar mes-dashboard/target/mes-dashboard-1.0.0-SNAPSHOT.jar
 java -jar mes-gateway/target/mes-gateway-1.0.0-SNAPSHOT.jar
 
-# 4) Start .NET device gateway
+# 5) Start AI service (optional, but required for AI features)
+cd mes-ai-service
+python -m venv .venv && . .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python -m src.main
+
+# 6) Start .NET device gateway
 cd mes-device-gateway/src/MesDeviceGateway && dotnet run
 
-# 5) Start frontend
+# 7) Start frontend
 cd mes-frontend && npm install && npm run dev
 ```
 

@@ -52,7 +52,7 @@ public class WorkOrderController {
     @PutMapping("/{id}")
     @Operation(summary = "更新工单")
     @RequirePermission("workorder:edit")
-    public Result<Void> update(@PathVariable Long id, @RequestBody UpdateWorkOrderDTO dto) {
+    public Result<Void> update(@PathVariable Long id, @Valid @RequestBody UpdateWorkOrderDTO dto) {
         workOrderService.updateStatus(id, dto);
         return Result.ok();
     }

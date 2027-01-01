@@ -105,6 +105,12 @@ public sealed class OpcUaAdapterOptions
 
     public int SessionTimeoutMs { get; set; } = 30000;
 
+    /// <summary>
+    /// Auto-accept untrusted server certificates (evaluation/dev only). Default false.
+    /// When false, trust must be provisioned explicitly in the gateway PKI store.
+    /// </summary>
+    public bool AutoAcceptUntrustedCertificates { get; set; } = false;
+
     public List<OpcUaMetricOptions> Metrics { get; set; } = new();
 }
 

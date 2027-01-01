@@ -140,16 +140,24 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
     @Transactional(rollbackFor = Exception.class)
     public void issue(Long id) {
         WorkOrder wo = getByIdOrThrow(id);
-        transitionStatus(wo, WorkOrderStatusEnum.ISSUED);
-        wo.setIssueBy(getCurrentUserId());
-        
-        var updateWrapper = new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<WorkOrder>()
-                .set("status", wo.getStatus())
-                .set("issue_by", wo.getIssueBy())
+        WorkOrderStatusEnum current = WorkOrderStatusEnum.valueOf(wo.getStatus());
+        if (!current.canTransitionTo(WorkOrderStatusEnum.ISSUED)) {
+            throw new BizException(ErrorCode.WORKORDER_STATUS_ERROR.getCode(),
+                    "工单状态" + current.getDesc() + "不能转为" + WorkOrderStatusEnum.ISSUED.getDesc());
+        }
+        Long userId = getCurrentUserId();
+        int updated = workOrderMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<WorkOrder>()
+                .set("status", WorkOrderStatusEnum.ISSUED.getCode())
+                .set("issue_by", userId)
                 .set("update_time", LocalDateTime.now())
-                .eq("id", id);
-        workOrderMapper.update(null, updateWrapper);
+                .eq("id", id)
+                .eq("status", current.getCode())
+                .eq("deleted", 0));
+        if (updated == 0) {
+            throw new BizException(ErrorCode.WORKORDER_STATUS_ERROR.getCode(), "工单状态已变更，请刷新后重试");
+        }
         wo.setStatus(WorkOrderStatusEnum.ISSUED.getCode());
+        wo.setIssueBy(userId);
         publishWorkOrderEvent("workorder.issued", wo);
     }
 
@@ -157,15 +165,24 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
     @Transactional(rollbackFor = Exception.class)
     public void startProduction(Long id) {
         WorkOrder wo = getByIdOrThrow(id);
-        transitionStatus(wo, WorkOrderStatusEnum.IN_PRODUCTION);
-        
-        var updateWrapper = new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<WorkOrder>()
-                .set("status", wo.getStatus())
-                .set("actual_start_time", LocalDateTime.now())
-                .set("update_time", LocalDateTime.now())
-                .eq("id", id);
-        workOrderMapper.update(null, updateWrapper);
+        WorkOrderStatusEnum current = WorkOrderStatusEnum.valueOf(wo.getStatus());
+        if (!current.canTransitionTo(WorkOrderStatusEnum.IN_PRODUCTION)) {
+            throw new BizException(ErrorCode.WORKORDER_STATUS_ERROR.getCode(),
+                    "工单状态" + current.getDesc() + "不能转为" + WorkOrderStatusEnum.IN_PRODUCTION.getDesc());
+        }
+        LocalDateTime now = LocalDateTime.now();
+        int updated = workOrderMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<WorkOrder>()
+                .set("status", WorkOrderStatusEnum.IN_PRODUCTION.getCode())
+                .set("actual_start_time", now)
+                .set("update_time", now)
+                .eq("id", id)
+                .eq("status", current.getCode())
+                .eq("deleted", 0));
+        if (updated == 0) {
+            throw new BizException(ErrorCode.WORKORDER_STATUS_ERROR.getCode(), "工单状态已变更，请刷新后重试");
+        }
         wo.setStatus(WorkOrderStatusEnum.IN_PRODUCTION.getCode());
+        wo.setActualStartTime(now);
         publishWorkOrderEvent("workorder.started", wo);
     }
 
@@ -173,13 +190,32 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
     @Transactional(rollbackFor = Exception.class)
     public void complete(Long id) {
         WorkOrder wo = getByIdOrThrow(id);
-        if (!WorkOrderStatusEnum.IN_PRODUCTION.getCode().equals(wo.getStatus()) 
+        WorkOrderStatusEnum current = WorkOrderStatusEnum.valueOf(wo.getStatus());
+        if (!WorkOrderStatusEnum.IN_PRODUCTION.getCode().equals(wo.getStatus())
             && !WorkOrderStatusEnum.PENDING_QC.getCode().equals(wo.getStatus())) {
-            throw new BizException(ErrorCode.WORKORDER_STATUS_ERROR.getCode(), "只有生产中或待质检状态的工单可以完成");
+            throw new BizException(ErrorCode.WORKORDER_STATUS_ERROR.getCode(), "只有生产中或待质检状态的工单才能完成");
         }
-        transitionStatus(wo, WorkOrderStatusEnum.COMPLETED);
-        wo.setActualEndTime(LocalDateTime.now());
-        updateById(wo);
+        if (!current.canTransitionTo(WorkOrderStatusEnum.COMPLETED)) {
+            throw new BizException(ErrorCode.WORKORDER_STATUS_ERROR.getCode(),
+                    "工单状态" + current.getDesc() + "不能转为" + WorkOrderStatusEnum.COMPLETED.getDesc());
+        }
+        LocalDateTime now = LocalDateTime.now();
+        int updated = workOrderMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<WorkOrder>()
+                .set("status", WorkOrderStatusEnum.COMPLETED.getCode())
+                .set("actual_end_time", now)
+                .set("update_time", now)
+                .eq("id", id)
+                .eq("status", current.getCode())
+                .eq("deleted", 0));
+        if (updated == 0) {
+            WorkOrder latest = getByIdOrThrow(id);
+            if (WorkOrderStatusEnum.COMPLETED.getCode().equals(latest.getStatus())) {
+                return; // idempotent
+            }
+            throw new BizException(ErrorCode.WORKORDER_STATUS_ERROR.getCode(), "工单状态已变更，请刷新后重试");
+        }
+        wo.setStatus(WorkOrderStatusEnum.COMPLETED.getCode());
+        wo.setActualEndTime(now);
         postFinishedGoods(wo);
         log.info("工单完成: id={}, orderNo={}", id, wo.getOrderNo());
         publishWorkOrderEvent("workorder.completed", wo);
@@ -189,8 +225,21 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
     @Transactional(rollbackFor = Exception.class)
     public void close(Long id) {
         WorkOrder wo = getByIdOrThrow(id);
-        transitionStatus(wo, WorkOrderStatusEnum.CLOSED);
-        updateById(wo);
+        WorkOrderStatusEnum current = WorkOrderStatusEnum.valueOf(wo.getStatus());
+        if (!current.canTransitionTo(WorkOrderStatusEnum.CLOSED)) {
+            throw new BizException(ErrorCode.WORKORDER_STATUS_ERROR.getCode(),
+                    "工单状态" + current.getDesc() + "不能转为" + WorkOrderStatusEnum.CLOSED.getDesc());
+        }
+        int updated = workOrderMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<WorkOrder>()
+                .set("status", WorkOrderStatusEnum.CLOSED.getCode())
+                .set("update_time", LocalDateTime.now())
+                .eq("id", id)
+                .eq("status", current.getCode())
+                .eq("deleted", 0));
+        if (updated == 0) {
+            throw new BizException(ErrorCode.WORKORDER_STATUS_ERROR.getCode(), "工单状态已变更，请刷新后重试");
+        }
+        wo.setStatus(WorkOrderStatusEnum.CLOSED.getCode());
         log.info("工单关闭: id={}, orderNo={}", id, wo.getOrderNo());
         publishWorkOrderEvent("workorder.closed", wo);
     }
@@ -199,18 +248,30 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
     @Transactional(rollbackFor = Exception.class)
     public void updateStatus(Long id, UpdateWorkOrderDTO dto) {
         WorkOrder wo = getByIdOrThrow(id);
+        String originalStatus = wo.getStatus();
         boolean editing = dto.getProductName() != null || dto.getProductModel() != null
                 || dto.getProductId() != null || dto.getBomId() != null
                 || dto.getPlanQuantity() != null || dto.getWorkstationId() != null
                 || dto.getProcessTemplateId() != null || dto.getPlannedStartTime() != null
                 || dto.getPlannedEndTime() != null;
         if (editing && !WorkOrderStatusEnum.CREATED.getCode().equals(wo.getStatus())) {
-            throw new BizException(ErrorCode.WORKORDER_STATUS_ERROR.getCode(), "仅已创建的工单可以编辑业务信息");
+            throw new BizException(ErrorCode.WORKORDER_STATUS_ERROR.getCode(), "只有已创建的工单才能编辑业务信息");
+        }
+        if (dto.getPriority() != null && !isValidPriority(dto.getPriority())) {
+            throw new BizException(ErrorCode.PARAM_ERROR.getCode(), "优先级不合法: " + dto.getPriority());
+        }
+        if (dto.getPlanQuantity() != null && dto.getPlanQuantity() <= 0) {
+            throw new BizException(ErrorCode.PARAM_ERROR.getCode(), "计划数量必须大于0");
         }
         WorkOrderStatusEnum targetStatus = null;
         if (dto.getStatus() != null) {
-            targetStatus = WorkOrderStatusEnum.valueOf(dto.getStatus());
-            transitionStatus(wo, targetStatus);
+            targetStatus = parseStatus(dto.getStatus());
+            WorkOrderStatusEnum current = WorkOrderStatusEnum.valueOf(wo.getStatus());
+            if (!current.canTransitionTo(targetStatus)) {
+                throw new BizException(ErrorCode.WORKORDER_STATUS_ERROR.getCode(),
+                        "工单状态" + current.getDesc() + "不能转为" + targetStatus.getDesc());
+            }
+            wo.setStatus(targetStatus.getCode());
         }
         if (dto.getPriority() != null) {
             wo.setPriority(dto.getPriority());
@@ -245,6 +306,9 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
             }
         }
         if (dto.getPlanQuantity() != null) {
+            if (wo.getCompletedQuantity() != null && dto.getPlanQuantity() < wo.getCompletedQuantity()) {
+                throw new BizException(ErrorCode.PARAM_ERROR.getCode(), "计划数量不能小于已完成数量");
+            }
             wo.setPlanQuantity(dto.getPlanQuantity());
         }
         if (dto.getWorkstationId() != null) {
@@ -260,18 +324,81 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
             wo.setPlannedEndTime(dto.getPlannedEndTime());
         }
         boolean completedNow = targetStatus == WorkOrderStatusEnum.COMPLETED;
+        LocalDateTime now = LocalDateTime.now();
         if (completedNow) {
-            wo.setActualEndTime(LocalDateTime.now());
+            wo.setActualEndTime(now);
         }
-        updateById(wo);
+        com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<WorkOrder> uw = new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<WorkOrder>()
+                .eq("id", id)
+                .eq("status", originalStatus)
+                .eq("deleted", 0)
+                .set("status", wo.getStatus())
+                .set("priority", wo.getPriority())
+                .set("remark", wo.getRemark())
+                .set("product_id", wo.getProductId())
+                .set("bom_id", wo.getBomId())
+                .set("product_name", wo.getProductName())
+                .set("product_model", wo.getProductModel())
+                .set("plan_quantity", wo.getPlanQuantity())
+                .set("workstation_id", wo.getWorkstationId())
+                .set("process_template_id", wo.getProcessTemplateId())
+                .set("planned_start_time", wo.getPlannedStartTime())
+                .set("planned_end_time", wo.getPlannedEndTime())
+                .set("update_time", now);
+        if (completedNow) {
+            uw.set("actual_end_time", wo.getActualEndTime());
+        }
+        int updated = workOrderMapper.update(null, uw);
+        if (updated == 0) {
+            throw new BizException(ErrorCode.WORKORDER_STATUS_ERROR.getCode(), "工单状态已变更，请刷新后重试");
+        }
         if (completedNow) {
             postFinishedGoods(wo);
+            publishWorkOrderEvent("workorder.completed", wo);
+        } else if (targetStatus != null) {
+            publishWorkOrderEvent("workorder.status_changed", wo);
+        }
+    }
+
+    private boolean isValidPriority(String priority) {
+        return "LOW".equals(priority) || "MEDIUM".equals(priority) || "HIGH".equals(priority);
+    }
+
+    private WorkOrderStatusEnum parseStatus(String status) {
+        try {
+            return WorkOrderStatusEnum.valueOf(status);
+        } catch (Exception e) {
+            throw new BizException(ErrorCode.PARAM_ERROR.getCode(), "工单状态不合法: " + status);
+        }
+    }
+
+    private void validateReportQuantities(SubmitReportDTO dto) {
+        if (dto.getReportQuantity() == null || dto.getReportQuantity() <= 0) {
+            throw new BizException(ErrorCode.PARAM_ERROR.getCode(), "报工数量必须大于0");
+        }
+        Integer qualified = dto.getQualifiedQuantity();
+        Integer defective = dto.getDefectiveQuantity();
+        if (qualified != null && qualified < 0) {
+            throw new BizException(ErrorCode.PARAM_ERROR.getCode(), "合格数量不能为负数");
+        }
+        if (defective != null && defective < 0) {
+            throw new BizException(ErrorCode.PARAM_ERROR.getCode(), "不合格数量不能为负数");
+        }
+        if (qualified != null && defective != null) {
+            if (qualified + defective != dto.getReportQuantity()) {
+                throw new BizException(ErrorCode.PARAM_ERROR.getCode(), "合格数量与不合格数量之和必须等于报工数量");
+            }
+        } else if (qualified != null && qualified > dto.getReportQuantity()) {
+            throw new BizException(ErrorCode.PARAM_ERROR.getCode(), "合格数量不能大于报工数量");
+        } else if (defective != null && defective > dto.getReportQuantity()) {
+            throw new BizException(ErrorCode.PARAM_ERROR.getCode(), "不合格数量不能大于报工数量");
         }
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public WorkReport submitReport(SubmitReportDTO dto) {
+        validateReportQuantities(dto);
         WorkOrder wo = getByIdOrThrow(dto.getWorkOrderId());
         if (!WorkOrderStatusEnum.IN_PRODUCTION.getCode().equals(wo.getStatus())) {
             throw new BizException(ErrorCode.WORKORDER_STATUS_ERROR.getCode(), "当前工单不在生产中，无法报工");
@@ -283,6 +410,9 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
         report.setReportQuantity(dto.getReportQuantity());
         report.setQualifiedQuantity(dto.getQualifiedQuantity() != null ? dto.getQualifiedQuantity() : dto.getReportQuantity());
         report.setDefectiveQuantity(dto.getDefectiveQuantity() != null ? dto.getDefectiveQuantity() : 0);
+        if (report.getQualifiedQuantity() + report.getDefectiveQuantity() != report.getReportQuantity()) {
+            throw new BizException(ErrorCode.PARAM_ERROR.getCode(), "合格数量与不合格数量之和必须等于报工数量");
+        }
         report.setReportTime(LocalDateTime.now());
         report.setSnStart(dto.getSnStart());
         report.setSnEnd(dto.getSnEnd());
@@ -316,21 +446,57 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
         return report;
     }
 
-    /** 将报工数量计入工单完成量，达到计划量时自动进入待质检状态 */
+    /** 报工累计并在达到计划数时自动转待质检 */
     private void applyReportTotals(WorkOrder wo, int reportQuantity) {
-        // 原子更新已完成数量，避免并发报工时的读改写竞态（{0} 占位符参数化，杜绝拼接注入）
+        if (reportQuantity <= 0) {
+            throw new BizException(ErrorCode.PARAM_ERROR.getCode(), "报工数量必须大于0");
+        }
+        // 原子累加完成数量，防止并发超报
         var incrementWrapper = new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<WorkOrder>()
                 .setSql("completed_quantity = completed_quantity + {0}", reportQuantity)
                 .eq("id", wo.getId())
-                .eq("deleted", 0);
-        workOrderMapper.update(null, incrementWrapper);
+                .eq("deleted", 0)
+                .eq("status", WorkOrderStatusEnum.IN_PRODUCTION.getCode())
+                .apply("completed_quantity + {0} <= plan_quantity", reportQuantity);
+        int updated = workOrderMapper.update(null, incrementWrapper);
+        if (updated == 0) {
+            WorkOrder latest = getByIdOrThrow(wo.getId());
+            String st = latest.getStatus();
+            if (WorkOrderStatusEnum.PENDING_QC.getCode().equals(st) || WorkOrderStatusEnum.COMPLETED.getCode().equals(st)) {
+                // idempotent: already moved forward by concurrent request
+                log.info("工单已进入后续状态，跳过累计: id={}, status={}", wo.getId(), st);
+                return;
+            }
+            if (latest.getCompletedQuantity() != null && latest.getPlanQuantity() != null
+                    && latest.getCompletedQuantity() + reportQuantity > latest.getPlanQuantity()) {
+                throw new BizException(ErrorCode.PARAM_ERROR.getCode(), "报工数量超出计划剩余数量");
+            }
+            throw new BizException(ErrorCode.WORKORDER_STATUS_ERROR.getCode(), "工单状态已变更，请刷新后重试");
+        }
 
-        // 重新读取最新进度，判断是否达到计划量
+        // 重新读取最新进度，判断是否达到计划数
         WorkOrder latest = getByIdOrThrow(wo.getId());
-        if (latest.getCompletedQuantity() >= latest.getPlanQuantity()
+        if (latest.getCompletedQuantity() != null && latest.getPlanQuantity() != null
+                && latest.getCompletedQuantity() >= latest.getPlanQuantity()
                 && WorkOrderStatusEnum.IN_PRODUCTION.getCode().equals(latest.getStatus())) {
-            transitionStatus(latest, WorkOrderStatusEnum.PENDING_QC);
-            updateById(latest);
+            com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<WorkOrder> toQc =
+                    new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<WorkOrder>()
+                            .set("status", WorkOrderStatusEnum.PENDING_QC.getCode())
+                            .set("update_time", LocalDateTime.now())
+                            .eq("id", wo.getId())
+                            .eq("status", WorkOrderStatusEnum.IN_PRODUCTION.getCode())
+                            .eq("deleted", 0);
+            int qcUpdated = workOrderMapper.update(null, toQc);
+            if (qcUpdated == 0) {
+                // concurrent transition is fine if already pending QC/completed
+                WorkOrder after = getByIdOrThrow(wo.getId());
+                String st = after.getStatus();
+                if (!WorkOrderStatusEnum.PENDING_QC.getCode().equals(st)
+                        && !WorkOrderStatusEnum.COMPLETED.getCode().equals(st)
+                        && !WorkOrderStatusEnum.CLOSED.getCode().equals(st)) {
+                    log.warn("工单达到计划数但未能转待质检: id={}, status={}", wo.getId(), st);
+                }
+            }
         }
     }
 
@@ -388,14 +554,23 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
                 && !WorkOrderStatusEnum.PENDING_QC.getCode().equals(wo.getStatus())) {
             throw new BizException(ErrorCode.WORKORDER_STATUS_ERROR.getCode(), "当前工单状态不允许审核通过报工");
         }
-        report.setAuditStatus("APPROVED");
-        report.setAuditBy(getCurrentUserId());
-        report.setAuditTime(LocalDateTime.now());
-        report.setUpdateTime(LocalDateTime.now());
-        workReportMapper.updateById(report);
+        // guard against concurrent approve
+        com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<WorkReport> rw =
+                new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<WorkReport>()
+                        .set("audit_status", "APPROVED")
+                        .set("audit_by", getCurrentUserId())
+                        .set("audit_time", LocalDateTime.now())
+                        .set("update_time", LocalDateTime.now())
+                        .eq("id", reportId)
+                        .eq("audit_status", "PENDING");
+        int updated = workReportMapper.update(null, rw);
+        if (updated == 0) {
+            throw new BizException(ErrorCode.PARAM_ERROR.getCode(), "该报工记录已审核，请勿重复操作");
+        }
         applyReportTotals(wo, report.getReportQuantity());
+        report.setAuditStatus("APPROVED");
         log.info("报工审核通过: reportId={}, workOrderId={}, qty={}", reportId, report.getWorkOrderId(), report.getReportQuantity());
-        return report;
+        return workReportMapper.selectById(reportId);
     }
 
     @Override
@@ -408,14 +583,21 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
         if (!"PENDING".equals(report.getAuditStatus())) {
             throw new BizException(ErrorCode.PARAM_ERROR.getCode(), "该报工记录已审核，请勿重复操作");
         }
-        report.setAuditStatus("REJECTED");
-        report.setAuditRemark(remark == null ? null : remark.trim());
-        report.setAuditBy(getCurrentUserId());
-        report.setAuditTime(LocalDateTime.now());
-        report.setUpdateTime(LocalDateTime.now());
-        workReportMapper.updateById(report);
+        com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<WorkReport> rw =
+                new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<WorkReport>()
+                        .set("audit_status", "REJECTED")
+                        .set("audit_remark", remark == null ? null : remark.trim())
+                        .set("audit_by", getCurrentUserId())
+                        .set("audit_time", LocalDateTime.now())
+                        .set("update_time", LocalDateTime.now())
+                        .eq("id", reportId)
+                        .eq("audit_status", "PENDING");
+        int updated = workReportMapper.update(null, rw);
+        if (updated == 0) {
+            throw new BizException(ErrorCode.PARAM_ERROR.getCode(), "该报工记录已审核，请勿重复操作");
+        }
         log.info("报工审核驳回: reportId={}, remark={}", reportId, remark);
-        return report;
+        return workReportMapper.selectById(reportId);
     }
 
     @Override
@@ -446,7 +628,7 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
         WorkOrderStatusEnum current = WorkOrderStatusEnum.valueOf(wo.getStatus());
         if (!current.canTransitionTo(target)) {
             throw new BizException(ErrorCode.WORKORDER_STATUS_ERROR.getCode(),
-                    "不允许从" + current.getDesc() + "转换到" + target.getDesc());
+                    "工单状态" + current.getDesc() + "不能转为" + target.getDesc());
         }
         wo.setStatus(target.getCode());
     }
@@ -463,19 +645,24 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
 
         String status = order.getStatus();
         log.info("工单状态: {}, orderNo: {}", status, order.getOrderNo());
-        if (!WorkOrderStatusEnum.CREATED.getCode().equals(status) 
+        if (!WorkOrderStatusEnum.CREATED.getCode().equals(status)
             && !WorkOrderStatusEnum.CLOSED.getCode().equals(status)) {
-            log.warn("状态不正确无法删除, status={}", status);
+            log.warn("状态不允许删除, status={}", status);
             return Result.error("只有草稿或已关闭的工单可删除");
         }
 
-        baseMapper.deleteById(id);
+        int updated = workOrderMapper.delete(new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<WorkOrder>()
+                .eq("id", id)
+                .in("status", WorkOrderStatusEnum.CREATED.getCode(), WorkOrderStatusEnum.CLOSED.getCode()));
+        if (updated == 0) {
+            return Result.error("工单状态已变更，无法删除");
+        }
         log.info("删除成功, id={}", id);
 
         return Result.ok();
     }
 
-    // ==================== BOM 关联、领料 / 退料与完工入库 ====================
+    // ==================== BOM 物料需求 / 领料 / 退料 ====================
 
     @Override
     public Map<String, Object> getMaterialRequirements(Long workOrderId) {
@@ -490,22 +677,22 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
         WorkOrder wo = getByIdOrThrow(workOrderId);
         if (!WorkOrderStatusEnum.ISSUED.getCode().equals(wo.getStatus())
                 && !WorkOrderStatusEnum.IN_PRODUCTION.getCode().equals(wo.getStatus())) {
-            throw new BizException(400, "只有已下发或生产中的工单可以领料");
+            throw new BizException(400, "只有已下发或生产中的工单才能领料");
         }
         BigDecimal quantity = validateMovement(dto);
         MaterialPlan plan = buildMaterialPlan(wo);
         if (plan.bom == null) {
-            throw new BizException(400, "工单未关联 BOM，无法领料");
+            throw new BizException(400, "工单未关联BOM，无法领料");
         }
         MaterialPlanLine line = plan.lines.stream()
                 .filter(item -> item.inBom && item.materialId.equals(dto.getMaterialId()))
                 .findFirst()
-                .orElseThrow(() -> new BizException(400, "物料不在该工单的 BOM 需求中"));
+                .orElseThrow(() -> new BizException(400, "物料不在该工单BOM清单中"));
         if (line.requiredQuantity.signum() <= 0) {
-            throw new BizException(400, "该物料在工单 BOM 中没有需求");
+            throw new BizException(400, "该物料在工单BOM中没有需求量");
         }
         if (line.remainingQuantity.signum() <= 0) {
-            throw new BizException(400, "该物料已达到领料需求，无需继续领料");
+            throw new BizException(400, "该物料已达到需求数量，不能超领");
         }
         if (quantity.compareTo(line.remainingQuantity) > 0) {
             throw new BizException(400, "领料数量超过剩余需求: " + formatQty(line.remainingQuantity) + " " + safeUnit(line.unit));
@@ -515,7 +702,7 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
         BigDecimal totalAvailable = stocks.stream().map(this::availableOf).reduce(BigDecimal.ZERO, BigDecimal::add);
         if (quantity.compareTo(totalAvailable) > 0) {
             throw new BizException(400, "可用库存不足，当前可用 " + formatQty(totalAvailable) + " " + safeUnit(line.unit)
-                    + "，本次领料 " + formatQty(quantity));
+                    + "，本次需要 " + formatQty(quantity));
         }
 
         BigDecimal remainingToTake = quantity;
@@ -536,7 +723,7 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
                     .eq(InventoryRecord::getId, stock.getId())
                     .ge(InventoryRecord::getAvailableQuantity, take));
             if (updated == 0) {
-                throw new BizException(400, "库存可用量不足或已被其他操作修改，请重试");
+                throw new BizException(400, "库存并发变更，请重试");
             }
             InventoryRecord latest = inventoryRecordMapper.selectById(stock.getId());
             BigDecimal balanceAfter = latest != null && latest.getQuantity() != null
@@ -547,7 +734,7 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
             remainingToTake = remainingToTake.subtract(take);
         }
         if (remainingToTake.signum() > 0) {
-            throw new BizException(400, "库存可用量不足，领料失败");
+            throw new BizException(400, "库存扣减不足，请重试");
         }
         upsertMaterialIssue(wo, line, quantity, false);
         log.info("工单领料: orderNo={}, materialId={}, quantity={}", wo.getOrderNo(), dto.getMaterialId(), quantity);
@@ -561,16 +748,16 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
         if (!WorkOrderStatusEnum.ISSUED.getCode().equals(wo.getStatus())
                 && !WorkOrderStatusEnum.IN_PRODUCTION.getCode().equals(wo.getStatus())
                 && !WorkOrderStatusEnum.PENDING_QC.getCode().equals(wo.getStatus())) {
-            throw new BizException(400, "只有已下发、生产中或待质检的工单可以退料");
+            throw new BizException(400, "只有已下发/生产中/待质检的工单才能退料");
         }
         BigDecimal quantity = validateMovement(dto);
         MaterialPlan plan = buildMaterialPlan(wo);
         MaterialPlanLine line = plan.lines.stream()
                 .filter(item -> item.materialId.equals(dto.getMaterialId()))
                 .findFirst()
-                .orElseThrow(() -> new BizException(400, "该物料没有领料记录，无法退料"));
+                .orElseThrow(() -> new BizException(400, "该工单没有该物料领用记录，无法退料"));
         if (quantity.compareTo(line.netIssuedQuantity) > 0) {
-            throw new BizException(400, "退料数量不能超过净领料数量: " + formatQty(line.netIssuedQuantity) + " " + safeUnit(line.unit));
+            throw new BizException(400, "退料数量不能超过已领净数量: " + formatQty(line.netIssuedQuantity) + " " + safeUnit(line.unit));
         }
 
         List<InventoryRecord> stocks = findStocks(dto.getMaterialId(), dto);
@@ -585,7 +772,7 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
                     .set(InventoryRecord::getLastTransactionTime, now)
                     .eq(InventoryRecord::getId, target.getId()));
             if (updated == 0) {
-                throw new BizException(400, "退料入库失败，请重试");
+                throw new BizException(400, "退料失败，请重试");
             }
             InventoryRecord latest = inventoryRecordMapper.selectById(target.getId());
             balanceAfter = latest != null && latest.getQuantity() != null
@@ -593,7 +780,7 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
                     : nz(target.getQuantity()).add(quantity);
             target = latest != null ? latest : target;
         } else {
-            String warehouse = hasText(dto.getWarehouse()) ? dto.getWarehouse().trim() : "主仓库";
+            String warehouse = hasText(dto.getWarehouse()) ? dto.getWarehouse().trim() : "默认仓";
             String batchNo = hasText(dto.getBatchNo()) ? dto.getBatchNo().trim() : "DEFAULT";
             InventoryRecord created = new InventoryRecord();
             created.setMaterialId(dto.getMaterialId());
@@ -638,7 +825,7 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
             if (productId == null) {
                 productId = bom.getProductId();
             } else if (!productId.equals(bom.getProductId())) {
-                throw new BizException(400, "所选 BOM 与产品物料不匹配");
+                throw new BizException(400, "所选BOM与产品不匹配");
             }
         }
         if (productId != null) {
@@ -756,7 +943,7 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
                 bomUnitByMaterial.putIfAbsent(item.getMaterialId(), unit);
             }
         }
-        // 已领料但已从当前 BOM 中移除的物料也要展示，便于退料
+        // 已领但已从当前BOM移除的物料也要展示
         for (WorkOrderMaterialIssue issue : issueRows) {
             if (issue.getMaterialId() != null && !requiredByMaterial.containsKey(issue.getMaterialId())) {
                 requiredByMaterial.put(issue.getMaterialId(), BigDecimal.ZERO);
@@ -962,9 +1149,9 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
         }
         Material product = materialDataMapper.selectById(wo.getProductId());
         if (product == null || (product.getDeleted() != null && product.getDeleted() != 0)) {
-            throw new BizException(400, "工单关联的产品物料不存在，无法办理完工入库");
+            throw new BizException(400, "工单关联的产品物料不存在，无法完工入库");
         }
-        String warehouse = "主仓库";
+        String warehouse = "成品仓";
         String batchNo = "FINISHED";
         BigDecimal add = BigDecimal.valueOf(completed);
         LocalDateTime now = LocalDateTime.now();
@@ -1067,7 +1254,6 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
     }
 
     private String generateOrderNo() {
-        // 优先使用Redis自增序列保证并发唯一（带日期前缀，可读性好）
         try {
             Long seq = stringRedisTemplate.opsForValue().increment(ORDER_SEQ_KEY);
             if (seq != null) {

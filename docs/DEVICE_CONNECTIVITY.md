@@ -295,9 +295,10 @@ OPC UA server simulation is not included in the WPF simulator; test the OPC UA a
 
 - Inject OPC UA passwords and any other secrets through environment variables, Docker secrets or `dotnet user-secrets`; never commit them to template or appsettings files.
 - Keep MQTT 1883 bound to `127.0.0.1` unless LAN devices require it with TLS / firewall controls.
-- Prefer OPC UA `Sign` or `SignAndEncrypt` with trusted certificates in production; use `None` only on isolated evaluation networks.
+- Prefer OPC UA `Sign` or `SignAndEncrypt` with trusted certificates in production; use `None` only on isolated evaluation networks. Configure and trust OPC UA server/client certificates explicitly (do not rely on auto-trust in production); accept only certificates you control or have reviewed.
 - Place PLCs, OPC UA servers and HSMS equipment on a segmented OT network; only expose the gateway host / ports required for polling.
-- The gateway adapters are read-only polling clients; they do not write registers, invoke OPC UA methods or send SECS commands.
+- Protect `POST /api/commands` (device command endpoint). Configure a shared key (`Gateway:CommandApiKey` / `Gateway__CommandApiKey`, sent as `X-Command-Key` or `Authorization: Bearer <key>`), and/or place the gateway behind a trusted reverse proxy and network isolation. Never expose the command endpoint directly to untrusted networks.
+- The gateway adapters poll telemetry by default; command writes (when used) should be limited to authorized callers and validated by backend whitelist / business rules.
 - `GET /api/adapters` exposes status only (no hosts, credentials or payloads). Protect the gateway management port at the network layer.
 
 ---

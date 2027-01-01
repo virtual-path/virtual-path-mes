@@ -91,7 +91,8 @@ After editing host / register / NodeId / SVID mappings, set `"Enabled": true`. K
 ### OPC UA notes
 
 - `EndpointUrl` must use `opc.tcp://`; `SecurityMode` supports `None`, `Sign`, `SignAndEncrypt`.
-- The gateway keeps its own application certificate under the OS temp directory `virtual-path-mes/device-gateway/pki` and auto-accepts untrusted certificates for evaluation. For production, provision and trust certificates explicitly.
+- The gateway keeps its own application certificate under the OS temp directory `virtual-path-mes/device-gateway/pki` (local temp PKI store; not a system trust store). By default it does **not** auto-accept untrusted server certificates.
+- Set per-adapter `OpcUa.AutoAcceptUntrustedCertificates` to `true` only for evaluation/dev when you intentionally trust the endpoint (`Gateway__Adapters__{n}__OpcUa__AutoAcceptUntrustedCertificates=true`). For production, provision and trust certificates explicitly in the PKI store instead.
 - Non-numeric / bad-status NodeIds are skipped; a poll fails only when no good numeric values are returned.
 
 ### SECS/GEM notes
@@ -108,6 +109,8 @@ Request body: `{"idempotencyKey":"dsp-7-001","deviceId":"line-mes-01","address":
 
 Response body: `{"accepted":true,"acked":true,"value":"50","readbackValue":"50","error":null}`.
 
+**Authentication (opt-in, backward-compatible):** set `Gateway:CommandApiKey` (`Gateway__CommandApiKey` / `MES_Gateway__CommandApiKey`) to require a shared secret on write commands. When configured, callers must send `X-Command-Key: <key>` or `Authorization: Bearer <key>`; missing/invalid keys return HTTP `401`. When not configured, the endpoint remains unauthenticated for backward compatibility and the gateway logs a strong startup warning.
+
 | HTTP status | Meaning |
 | --- | --- |
 | `200` | Acked by the device (`acked=true`; with `readBack` the point was read again and returned in `readbackValue`) |
@@ -121,7 +124,7 @@ Response body: `{"accepted":true,"acked":true,"value":"50","readbackValue":"50",
 - **Modbus TCP writes**: coils use FC 05 (`1/true/on` → `0xFF00`, `0/false/off` → `0x0000`); `UInt16`/`Int16` use FC 06; `UInt32`/`Int32`/`Float32` use FC 16 with two registers, high word first. Discrete inputs and input registers are rejected as read-only. Read-back uses FC 01 (coil) or FC 03 (holding registers).
 - **OPC UA writes**: `address` is a configured metric name or a raw NodeId (`ns=2;s=Line1.Speed`). The current node value is read first (best effort) to infer the server-side type; an explicit `dataType` (`Boolean`, `Int16`, `UInt16`, `Int32`, `UInt32`, `Int64`, `UInt64`, `Float`, `Double`, `String`) overrides it. Bad write status codes and read-back failures return `502`.
 - **SECS/GEM**: generic point writes are out of scope for the baseline adapter (no S2F41/S10F3 host commands), so write commands return `422` with `unsupported: SECS/GEM equipment does not support point write commands in this gateway`.
-- The endpoint is anonymous on the gateway's internal network, like the other auxiliary endpoints; restrict port `5000` to the MES backend in production.
+- Restrict port `5000` to the MES backend in production. When `CommandApiKey` is configured, unauthenticated callers receive HTTP `401`; when it is not configured, treat the endpoint as unauthenticated and internal-only.
 
 ## Directory Structure
 

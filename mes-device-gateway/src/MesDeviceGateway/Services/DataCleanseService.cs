@@ -100,6 +100,11 @@ public sealed class DataCleanseService : IDisposable
             return;
         }
 
+        if (_dedupCache.Count > Math.Max(1, _config.DedupMaxEntries))
+        {
+            TrimToMaxEntries();
+        }
+
         // 记录设备在线心跳（Redis不可用时静默降级）
         await _heartbeat.RecordHeartbeatAsync(message.DeviceId).ConfigureAwait(false);
 
@@ -217,10 +222,59 @@ public sealed class DataCleanseService : IDisposable
                 _logger.LogDebug("Dedup cache pruned: removed={Removed}, remaining={Remaining}",
                     removed, _dedupCache.Count);
             }
+
+            TrimToMaxEntries();
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error during dedup cache maintenance");
+        }
+    }
+
+    /// <summary>
+    /// Enforces a max cache size to prevent unbounded growth. Evicts expired entries first,
+    /// then evicts oldest entries when still over the configured limit.
+    /// </summary>
+    private void TrimToMaxEntries()
+    {
+        var max = _config.DedupMaxEntries;
+        if (max < 1)
+        {
+            max = 50000;
+        }
+
+        if (_dedupCache.Count <= max)
+        {
+            return;
+        }
+
+        CleanExpiredDedupEntries();
+        var overflow = _dedupCache.Count - max;
+        if (overflow <= 0)
+        {
+            return;
+        }
+
+        var oldestKeys = _dedupCache
+            .OrderBy(kvp => kvp.Value)
+            .Take(overflow)
+            .Select(kvp => kvp.Key)
+            .ToArray();
+
+        var evicted = 0;
+        foreach (var key in oldestKeys)
+        {
+            if (_dedupCache.TryRemove(key, out _))
+            {
+                evicted++;
+            }
+        }
+
+        if (evicted > 0)
+        {
+            _logger.LogWarning(
+                "Dedup cache exceeded max entries ({Max}); evicted {Evicted} oldest entries (remaining={Remaining})",
+                max, evicted, _dedupCache.Count);
         }
     }
 

@@ -155,8 +155,12 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
             return reject(sanitizedExchange, "登录已过期，请重新登录");
         }
 
-        // 要求 Token 携带版本声明（旧版本 Token 一律拒绝，需重新登录）
-        if (!(claims.get("tokenVersion") instanceof Number)) {
+        // 要求 Token 携带版本声明（旧版本 Token 一律拒绝，需重新登录）。
+        // 网关只做轻量 JWT 校验；下游 TokenAuthFilter 会再次校验状态/版本/黑名单（含 DB 实时校验）。
+        Object tokenVersionClaim = claims.get("tokenVersion");
+        if (!(tokenVersionClaim instanceof Number)
+                || ((Number) tokenVersionClaim).longValue() < 0
+                || ((Number) tokenVersionClaim).doubleValue() != (double) ((Number) tokenVersionClaim).longValue()) {
             return reject(sanitizedExchange, "Token版本无效，请重新登录");
         }
 

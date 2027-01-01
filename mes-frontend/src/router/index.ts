@@ -7,6 +7,9 @@ import NProgress from 'nprogress'
 import 'nprogress/nprogress.css'
 import { translate } from '@/i18n'
 
+let userInfoPromise: Promise<unknown> | null = null
+let permissionPromise: Promise<void> | null = null
+
 /**
  * Router guard before each route navigation
  */
@@ -264,8 +267,19 @@ router.beforeEach(async (to, _from, next) => {
 
   if (!userStore.userInfo) {
     try {
-      await userStore.getUserInfo()
+      if (!userInfoPromise) {
+        userInfoPromise = userStore.getUserInfo().finally(() => {
+          userInfoPromise = null
+        })
+      }
+      await userInfoPromise
     } catch (e) {
+      await userStore.logout()
+      usePermissionStore().reset()
+      next('/login')
+      return
+    }
+    if (!userStore.userInfo) {
       await userStore.logout()
       usePermissionStore().reset()
       next('/login')
@@ -275,7 +289,16 @@ router.beforeEach(async (to, _from, next) => {
 
   const permissionStore = usePermissionStore()
   if (!permissionStore.loaded) {
-    await permissionStore.loadCurrentPermissions()
+    try {
+      if (!permissionPromise) {
+        permissionPromise = permissionStore.loadCurrentPermissions().finally(() => {
+          permissionPromise = null
+        })
+      }
+      await permissionPromise
+    } catch (e) {
+      // loadCurrentPermissions handles its own error state; allow navigation to continue with no permissions
+    }
   }
   const required = to.meta.permission as string | undefined
   if (required && !permissionStore.hasPermission(required)) {

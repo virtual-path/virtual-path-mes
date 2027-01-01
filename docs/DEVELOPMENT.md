@@ -6,7 +6,7 @@
 
 ## 1. Project Overview
 
-The Virtual Path MES system (MES) is based on a microservice architecture and supports 2,000+ concurrent device connections.
+The Virtual Path MES system (MES) is based on a microservice architecture and is designed for scalable device connectivity.
 
 ### 1.1 Project Structure
 
@@ -24,7 +24,7 @@ virtual-path-mes/
 ├── mes-ai-service/          # Python AI service (8087)
 ├── mes-device-simulator-wpf/ # WPF device simulator
 ├── mes-frontend/            # Vue 3 frontend (3000)
-├── sql/                     # init.sql + idempotent V*.sql migrations (through V21)
+├── sql/                     # init.sql + idempotent V*.sql migrations (through V29; includes V5_5/V6_1/V10_1; apply in natural version order)
 ├── scripts/                 # Cross-platform dev launcher, headless simulator, CI smoke test and docs checker
 ├── infra/                   # EMQX auth/ACL configuration and Docker registry mirror example
 ├── .github/                 # CI, CodeQL, Dependabot, issue / PR templates
@@ -81,6 +81,8 @@ cp .env.example .env
 | `AI_ALLOW_PICKLE_MODEL` | Allow legacy Pickle model fallback when ONNX is missing (not recommended) | `false` |
 | `MQTT_BIND_ADDRESS` | Host bind address for EMQX MQTT 1883; set `0.0.0.0` only for LAN devices with TLS/firewall | `127.0.0.1` |
 
+> **Gateway whitelist note:** The gateway default whitelist includes `/api/auth/oidc/**` and `/actuator/prometheus`. If you override `MES_SECURITY_WHITELIST` (for example in `docker-compose.dev.yml`), keep OIDC callback paths when OIDC is enabled and keep Prometheus actuator exposure only on trusted networks.
+>
 > **Security reminder:** No secrets have built-in public defaults. For local development, `npm run dev:init` / `npm run dev` generates random values and writes them to the ignored `.env`; in production, secrets must be injected through dedicated secret management or environment variables.
 > **Upgrading existing containers:** If the local MySQL container still uses an old password, run `ALTER USER 'root'@'%' IDENTIFIED BY '<value of MYSQL_ROOT_PASSWORD in .env>';` or recreate the container so it matches `.env`.
 
@@ -161,14 +163,14 @@ make dev          # Equivalent to npm run dev
 make docker       # Start infrastructure only
 make backend      # Compile and start only the Java backend
 make ai           # Start only the AI service
-make frontend     # Start only the frontend
+make frontend     # Start only the frontend (Makefile target: `frontend`)
 make gateway      # Start only the Java gateway (must already be built)
 make status       # Show port usage
 make stop         # Stop Java processes (by PID files)
 make clean        # Clean caches
 ```
 
-You can also build directly and start each Spring Boot service from an IDE (the root `.env` is read automatically). To stop services, use `npm run dev:stop` (cross-platform termination by PID tree).
+You can also build directly and start each Spring Boot service from an IDE (the root `.env` is read automatically). Ensure required env vars are configured (`npm run dev:init`), infrastructure is running, and DB migrations are applied; `JWT_SECRET` alone is not enough (DB/Redis/Influx/MQTT settings must match). Start the AI service separately when needed (`cd mes-ai-service && python -m src.main`, after installing `requirements.txt`; it also reads the root `.env`). To stop services, use `npm run dev:stop` (cross-platform termination by PID tree).
 
 ### 2.5 Starting the Frontend
 

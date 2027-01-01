@@ -15,7 +15,8 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Loading } from '@element-plus/icons-vue'
-import { setToken } from '@/utils/auth'
+import { removeToken, setToken } from '@/utils/auth'
+import { usePermissionStore } from '@/stores/permission'
 import { useUserStore } from '@/stores/user'
 
 const router = useRouter()
@@ -46,16 +47,25 @@ onMounted(async () => {
     errorMessage.value = t('未收到登录凭证，请重新登录')
     return
   }
+  const userStore = useUserStore()
+  const permissionStore = usePermissionStore()
   setToken(token, true)
   try {
-    const userStore = useUserStore()
     userStore.token = token
-    await userStore.getUserInfo()
+    const profile = await userStore.getUserInfo()
+    if (!profile) {
+      throw new Error('')
+    }
     ElMessage.success(t('登录成功'))
     router.replace('/dashboard')
   } catch (e: any) {
+    removeToken()
+    userStore.token = ''
+    userStore.userInfo = null
+    userStore.roles = []
+    permissionStore.reset()
     processing.value = false
-    errorMessage.value = e?.message || t('单点登录失败')
+    errorMessage.value = e?.message || (e instanceof Error ? e.message : '') || t('单点登录失败')
   }
 })
 </script>
@@ -63,6 +73,6 @@ onMounted(async () => {
 <style scoped>
 .oidc-callback { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--bg-app); padding: 24px; }
 .oidc-card { width: 420px; text-align: center; padding: 24px; background: var(--bg-card); border-color: var(--border-color); }
-.oidc-card h2 { color: var(--text-primary); }
+.oidc-card h2 { color: var(--text-primary); margin: 14px 0 8px; font-size: 20px; }
 .oidc-error { color: var(--danger); font-size: 13px; margin-bottom: 16px; word-break: break-word; }
 </style>

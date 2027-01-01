@@ -4,7 +4,6 @@
 保证 `import src.models` 不会因为缺少 ML 运行时而让整个服务无法启动。
 """
 import os
-import pickle
 import logging
 from typing import Dict, Optional
 
@@ -91,7 +90,7 @@ class QualityPredictor:
     def _try_load(self, path: Optional[str]):
         if not path:
             self.load_error = "未配置模型路径 (model.quality.onnx_path)"
-            logger.error("%s 模型不可用: %s", self.MODEL_NAME, self.load_error)
+            logger.error("%s 模型不可用: %s；将保持规则/降级模式（无模型预测）", self.MODEL_NAME, self.load_error)
             return
         resolved = self._resolve_path(path)
         if os.path.exists(resolved):
@@ -99,32 +98,23 @@ class QualityPredictor:
                 self._load_onnx(resolved)
                 logger.info("ONNX 模型加载成功: %s", resolved)
                 return
-            except Exception as e:  # noqa: BLE001 - 记录完整异常，便于定位损坏模型
+            except Exception as e:  # noqa: BLE001 - 记录真实异常便于定位坏模型
                 self.load_error = f"ONNX 模型加载失败({resolved}): {e}"
                 logger.exception("ONNX 模型加载失败: %s", resolved)
         else:
-            logger.warning("ONNX 模型文件不存在: %s，尝试 Pickle", resolved)
-        if os.environ.get("AI_ALLOW_PICKLE_MODEL", "").strip().lower() in ("1", "true", "yes", "on"):
-            pkl_path = resolved.replace(".onnx", ".pkl")
-            if os.path.exists(pkl_path):
-                try:
-                    with open(pkl_path, "rb") as f:
-                        self.model = pickle.load(f)
-                    logger.warning("已按 AI_ALLOW_PICKLE_MODEL 显式配置加载 Pickle 模型: %s", pkl_path)
-                    return
-                except Exception as e:  # noqa: BLE001 - 不再静默吞掉
-                    self.load_error = f"Pickle 模型加载失败({pkl_path}): {e}"
-                    logger.exception("Pickle 模型加载失败: %s", pkl_path)
-        else:
+            self.load_error = f"模型文件不存在: {resolved}"
             logger.warning(
-                "ONNX 模型不可用，已禁用 Pickle 回退: %s（如需启用请显式设置 AI_ALLOW_PICKLE_MODEL=true）",
+                "ONNX 模型文件不存在: %s；已禁用不安全的 Pickle 回退，将保持规则/降级模式（无模型预测）",
                 resolved,
             )
         if not self.load_error:
-            self.load_error = f"模型文件不存在: {resolved}"
-        # 没有真实模型 —— 保持 is_loaded=False，predict 会显式抛 503，绝不伪造概率
-        logger.error("%s 模型加载失败: %s（预测接口将返回 503，不会返回任何编造结果）",
-                     self.MODEL_NAME, self.load_error)
+            self.load_error = f"模型文件不可用: {resolved}"
+        # 没有真实模型 —— 把 is_loaded=False，predict 显式报 503，不伪造假数据
+        logger.error(
+            "%s 模型加载失败: %s；预测接口将返回 503，不会返回任何假预测值",
+            self.MODEL_NAME,
+            self.load_error,
+        )
 
     def _load_onnx(self, path: str):
         try:

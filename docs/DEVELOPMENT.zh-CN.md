@@ -6,7 +6,7 @@
 
 ## 1. 项目概述
 
-虚拟路径MES系统 (MES)，基于微服务架构，支持2000+设备并发连接。
+虚拟路径MES系统 (MES)，基于微服务架构，面向规模化设备接入场景设计。
 
 ### 1.1 项目结构
 
@@ -81,6 +81,8 @@ cp .env.example .env
 | `AI_ALLOW_PICKLE_MODEL` | ONNX 缺失时是否允许回退 Pickle 模型（不推荐） | `false` |
 | `MQTT_BIND_ADDRESS` | EMQX MQTT 1883 宿主机绑定地址；仅局域网设备接入且启用 TLS/防火墙时设为 `0.0.0.0` | `127.0.0.1` |
 
+
+> **网关白名单说明：** 网关默认白名单包含 `/api/auth/oidc/**` 与 `/actuator/prometheus`。若覆盖 `MES_SECURITY_WHITELIST`（例如 `docker-compose.dev.yml`），启用 OIDC 时需保留 OIDC 回调路径；Prometheus actuator 仅应在受信网络中暴露。
 > **安全提醒**：所有密钥均无内置公开默认值；本地开发由 `npm run dev:init` / `npm run dev` 生成随机值并写入被忽略的 `.env`，生产环境必须通过独立的密钥管理或环境变量注入。
 > **旧容器升级**：若本地 MySQL 容器仍使用旧密码，执行 `ALTER USER 'root'@'%' IDENTIFIED BY '<.env 中 MYSQL_ROOT_PASSWORD 的值>';` 或重建容器，保持与 `.env` 一致。
 
@@ -161,14 +163,14 @@ make dev          # 等价于 npm run dev
 make docker       # 仅启动基础设施
 make backend      # 仅编译并启动 Java 后端
 make ai           # 仅启动 AI 服务
-make frontend     # 仅启动前端
+make frontend     # 仅启动前端（Makefile 目标名：`frontend`）
 make gateway      # 单独启动 Java 网关（需已构建）
 make status       # 查看端口占用
 make stop         # 停止 java 进程（按 PID 文件）
 make clean        # 清理缓存
 ```
 
-也可以直接构建后用 IDE 启动各 Spring Boot 服务（根目录 `.env` 会被自动读取）。停止服务时使用 `npm run dev:stop`（跨平台按 PID 树终止）即可。
+也可以直接构建后用 IDE 启动各 Spring Boot 服务（根目录 `.env` 会被自动读取）。请确保已配置必需环境变量（`npm run dev:init`）、基础设施已启动且数据库迁移已执行；不能只设置 `JWT_SECRET`（数据库/Redis/Influx/MQTT 等配置也必须匹配）。如需 AI 功能，请单独启动 AI 服务（`cd mes-ai-service && python -m src.main`，先安装 `requirements.txt`；AI 服务同样读取根目录 `.env`）。停止服务时使用 `npm run dev:stop`（跨平台按 PID 树终止）即可。
 
 ### 2.5 启动前端
 

@@ -23,7 +23,7 @@ Vue 3 + TypeScript + Vite 构建的 MES 管理端。
 
 | 路由 | 页面 | AI 助手场景 |
 |------|------|------------|
-| `/login` | 登录页（图形验证码/企业公告轮播/系统状态检测/演示账号） | — |
+| `/login` | 登录页（图形验证码/企业公告轮播/系统状态检测） | — |
 | `/dashboard` | 工作台（3D 工厂总览实时孪生 + AI 智能洞察 + 系统健康监控） | — |
 | `/device` | 设备监控（列表 + 数字孪生 3D） | 设备健康/告警处置/趋势预测/自动建单 |
 | `/alarm` | 报警中心（级别分布/时段图/批量操作/导出/详情 AI 分析） | 告警分布/根因定位/处置优先级 |
@@ -48,7 +48,7 @@ Vue 3 + TypeScript + Vite 构建的 MES 管理端。
 - **权限**：路由守卫 + `v-permission` 指令 + 菜单按权限码过滤；路由/菜单与后端读权限（`dashboard`、`device:view`、`report:view`、`basic:view`、`inventory:view`）对齐
 - **生产安全响应头**：容器 nginx 对 HTML、API 与静态资源响应下发 `Content-Security-Policy`、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy` 与 `Permissions-Policy`
 - **AI 输入检查**：基础数据编辑弹窗调用 AI 服务表单检查接口，执行字段 / 范围 / 跨字段校验并可选追加 LLM 复核，服务不可用时自动回退本地规则
-- **WebSocket**：单例 + 引用计数 + 自动重连，同源网关 `/api/ws/dashboard?token=`（令牌走 `Sec-WebSocket-Protocol`）；整厂孪生复用同一通道消费 `twin.point.update` 消息（批量 `updates[]`）
+- **WebSocket**：单例 + 引用计数 + 自动重连，同源网关 `/api/ws/dashboard`（令牌通过 `Sec-WebSocket-Protocol` 传递，不使用查询串）；整厂孪生复用同一通道消费 `twin.point.update` 消息（批量 `updates[]`）
 - **主题**：亮/暗色切换（Pinia + CSS 变量）
 
 ## 可复用组件

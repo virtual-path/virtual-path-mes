@@ -73,7 +73,7 @@ docker run -p 127.0.0.1:8087:8087 \
 
 > 说明：镜像默认官方 PyPI 源，国内构建可用 `--build-arg PIP_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple`。
 > 容器内建表自动完成（`CREATE TABLE IF NOT EXISTS`），无需手工导入 SQL。
-> 模型文件位于 `src/models/saved_models/`：优先加载 ONNX；旧版 Pickle 回退默认禁用，仅可通过 `AI_ALLOW_PICKLE_MODEL=true` 显式开启（不推荐，仓库不再提交 `.pkl` 文件）。
+> 模型文件位于 `src/models/saved_models/`：存在时加载 ONNX。不支持不安全的 Pickle 模型加载；若 ONNX 缺失，服务将保持规则/降级模式（不输出模型预测）并记录明确告警。
 > **Docker 中的方案编排器**：镜像构建上下文是 `./mes-ai-service`，Scenario v1 契约不在镜像内。`docker-compose.prod.yml` 已只读挂载 `./contracts/sim:/app/contracts/sim:ro` 并设置 `SIM_CONTRACTS_DIR=/app/contracts/sim` 与 `SIM_SERVICE_URL`（默认 `http://mes-sim:8090`）。单独运行容器时请自行挂载同一目录并传入 `-e SIM_CONTRACTS_DIR=/app/contracts/sim -e SIM_SERVICE_URL=http://<sim-host>:8090`。
 
 ### 本地开发
@@ -241,7 +241,7 @@ server:
 
 model:
   quality:
-    onnx_path: "src/models/saved_models/quality_predict.onnx"    # 默认禁用 Pickle 回退，仅 AI_ALLOW_PICKLE_MODEL=true 时启用
+    onnx_path: "src/models/saved_models/quality_predict.onnx"    # 仅支持 ONNX；缺失时进入规则/降级模式
     version: "1.0.0"
   production:
     onnx_path: "src/models/saved_models/output_predict.onnx"
@@ -280,7 +280,7 @@ feature:
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` / `REDIS_DB` | 否 | `localhost` / `6379` / 空 / `0` | 共享登出黑名单、缓存、LLM 限流、确认令牌防重放 |
 | `AI_HOST` / `AI_PORT` | 否 | `127.0.0.1` / `8087` | 监听覆盖；Docker 镜像与生产编排在容器内显式设置 `AI_HOST=0.0.0.0` |
 | `AI_CONFIRM_TTL_SECONDS` | 否 | `300` | 变更工具确认令牌有效期（秒） |
-| `AI_ALLOW_PICKLE_MODEL` | 否 | `false` | ONNX 不可用时是否启用旧版 Pickle 模型回退（不推荐） |
+| `AI_METRICS_TOKEN` | 否 | - | `GET /metrics` 的共享密钥；设置后请求必须携带匹配的 `X-Metrics-Token`（或 `Authorization: Bearer <token>`）。未设置时 `/metrics` 仍可访问，但服务会记录告警日志。 |
 | `ZHIPU_API_KEY` | 否 | - | 智谱 AI Key；为空时 LLM 功能降级 |
 | `CORS_ALLOWED_ORIGINS` | 否 | `http://localhost:3000,http://localhost:5173` | 允许的浏览器来源 |
 | `AI_ENABLE_DOCS` | 否 | `false` | 开放受 JWT 保护的 `/docs`、`/redoc` 与 `/openapi.json` |
@@ -406,9 +406,9 @@ mes-ai-service/
 │   ├── app.py              # FastAPI应用
 │   ├── security.py         # JWT 鉴权（HS256，标准库实现）+ 账号实时状态/tokenVersion/RBAC 权限校验
 │   ├── models/             # 模型加载与推理
-│   │   ├── prediction_model.py   # 质量预测模型（ONNX；默认禁用 Pickle 回退）
+│   │   ├── prediction_model.py   # 质量预测模型（仅 ONNX；缺失时规则/降级模式）
 │   │   ├── regression_model.py   # 产量预测模型
-│   │   └── saved_models/         # ONNX 模型文件（默认禁用 Pickle 回退）
+│   │   └── saved_models/         # ONNX 模型文件（仅 ONNX）
 │   ├── orchestrator/       # AI 方案编排器（M4）
 │   │   ├── orchestrator.py       # ScenarioOrchestrator 工作流（生成/修复/仿真/排序/快照）
 │   │   ├── sim_client.py         # virtual-path-sim HTTP 客户端（错误 → 503/404/422）

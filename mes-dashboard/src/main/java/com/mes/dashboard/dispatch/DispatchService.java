@@ -15,6 +15,8 @@ import com.mes.dashboard.mapper.DispatchWhitelistMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
@@ -53,6 +55,7 @@ public class DispatchService {
 
     /* ==================== Create / query ==================== */
 
+    @Transactional(rollbackFor = Exception.class)
     public DispatchBatch createBatch(CreateBatchRequest request) {
         if (request == null) {
             throw new BizException(400, "Request body is required");
@@ -167,9 +170,11 @@ public class DispatchService {
 
     /* ==================== Transitions ==================== */
 
+    @Transactional(rollbackFor = Exception.class)
     public DispatchBatch dryRun(Long id) {
         DispatchBatch batch = requireBatch(id);
-        DispatchStatuses.requireTransition(batch.getStatus(), DispatchStatuses.DRY_RUN, "dry-run");
+        String fromStatus = batch.getStatus();
+        DispatchStatuses.requireTransition(fromStatus, DispatchStatuses.DRY_RUN, "dry-run");
 
         List<DispatchCommand> commands = commandsOf(id);
         if (commands.isEmpty()) {
@@ -198,20 +203,30 @@ public class DispatchService {
         batch.setStatus(DispatchStatuses.DRY_RUN);
         batch.setUpdatedAt(now);
         appendEvent(batch, "DRY_RUN", actor, detail);
-        batchMapper.updateById(batch);
+        int updated = batchMapper.update(null, new UpdateWrapper<DispatchBatch>()
+                .eq("id", id)
+                .eq("status", fromStatus)
+                .set("status", DispatchStatuses.DRY_RUN)
+                .set("updated_at", now)
+                .set("events_json", batch.getEventsJson()));
+        if (updated == 0) {
+            throw new BizException(409, "Dispatch batch status changed, please retry");
+        }
         log.info("Dispatch batch {} dry-run validated {} command(s)", id, commands.size());
         audit("DISPATCH_BATCH_DRY_RUN", id, "SUCCESS", detail);
         batch.setCommands(commands);
         return batch;
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public DispatchBatch approve(Long id, String approvedByHeader) {
         DispatchBatch batch = requireBatch(id);
         String approver = firstText(approvedByHeader, UserContext.getUsername());
         if (approver == null) {
             throw new BizException(400, "Approver is required: send X-Approved-By header or authenticate");
         }
-        DispatchStatuses.requireTransition(batch.getStatus(), DispatchStatuses.APPROVED, "approve");
+        String fromStatus = batch.getStatus();
+        DispatchStatuses.requireTransition(fromStatus, DispatchStatuses.APPROVED, "approve");
 
         LocalDateTime now = LocalDateTime.now();
         batch.setStatus(DispatchStatuses.APPROVED);
@@ -220,16 +235,27 @@ public class DispatchService {
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("approvedBy", approver);
         appendEvent(batch, "APPROVE", approver, detail);
-        batchMapper.updateById(batch);
+        int updated = batchMapper.update(null, new UpdateWrapper<DispatchBatch>()
+                .eq("id", id)
+                .eq("status", fromStatus)
+                .set("status", DispatchStatuses.APPROVED)
+                .set("approved_by", batch.getApprovedBy())
+                .set("updated_at", now)
+                .set("events_json", batch.getEventsJson()));
+        if (updated == 0) {
+            throw new BizException(409, "Dispatch batch status changed, please retry");
+        }
         log.info("Dispatch batch {} approved by {}", id, approver);
         audit("DISPATCH_BATCH_APPROVE", id, "SUCCESS", detail);
         batch.setCommands(commandsOf(id));
         return batch;
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public DispatchBatch dispatch(Long id) {
         DispatchBatch batch = requireBatch(id);
-        DispatchStatuses.requireTransition(batch.getStatus(), DispatchStatuses.DISPATCHING, "dispatch");
+        String fromStatus = batch.getStatus();
+        DispatchStatuses.requireTransition(fromStatus, DispatchStatuses.DISPATCHING, "dispatch");
 
         List<DispatchCommand> commands = commandsOf(id);
         if (commands.isEmpty()) {
@@ -243,7 +269,15 @@ public class DispatchService {
         Map<String, Object> startDetail = new LinkedHashMap<>();
         startDetail.put("commands", commands.size());
         appendEvent(batch, "DISPATCH_START", actor, startDetail);
-        batchMapper.updateById(batch);
+        int dispatchLock = batchMapper.update(null, new UpdateWrapper<DispatchBatch>()
+                .eq("id", id)
+                .eq("status", fromStatus)
+                .set("status", DispatchStatuses.DISPATCHING)
+                .set("updated_at", startAt)
+                .set("events_json", batch.getEventsJson()));
+        if (dispatchLock == 0) {
+            throw new BizException(409, "Dispatch batch status changed, please retry");
+        }
 
         int acked = 0;
         int failed = 0;
@@ -300,7 +334,8 @@ public class DispatchService {
 
         LocalDateTime finishedAt = LocalDateTime.now();
         boolean completed = failed == 0 && acked == commands.size();
-        batch.setStatus(completed ? DispatchStatuses.COMPLETED : DispatchStatuses.FAILED);
+        String finalStatus = completed ? DispatchStatuses.COMPLETED : DispatchStatuses.FAILED;
+        batch.setStatus(finalStatus);
         batch.setUpdatedAt(finishedAt);
         Map<String, Object> resultDetail = new LinkedHashMap<>();
         resultDetail.put("total", commands.size());
@@ -310,7 +345,15 @@ public class DispatchService {
             resultDetail.put("failedCommands", failures);
         }
         appendEvent(batch, completed ? "DISPATCH_COMPLETED" : "DISPATCH_FAILED", actor, resultDetail);
-        batchMapper.updateById(batch);
+        int finishUpdated = batchMapper.update(null, new UpdateWrapper<DispatchBatch>()
+                .eq("id", id)
+                .eq("status", DispatchStatuses.DISPATCHING)
+                .set("status", finalStatus)
+                .set("updated_at", finishedAt)
+                .set("events_json", batch.getEventsJson()));
+        if (finishUpdated == 0) {
+            throw new BizException(409, "Dispatch batch status changed during completion");
+        }
         log.info("Dispatch batch {} finished: status={}, acked={}, failed={}",
                 id, batch.getStatus(), acked, failed);
         audit("DISPATCH_BATCH_DISPATCH", id, completed ? "SUCCESS" : "FAILURE", resultDetail);
@@ -318,9 +361,11 @@ public class DispatchService {
         return batch;
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public DispatchBatch rollback(Long id) {
         DispatchBatch batch = requireBatch(id);
-        DispatchStatuses.requireTransition(batch.getStatus(), DispatchStatuses.ROLLED_BACK, "rollback");
+        String fromStatus = batch.getStatus();
+        DispatchStatuses.requireTransition(fromStatus, DispatchStatuses.ROLLED_BACK, "rollback");
 
         String actor = currentActor();
         List<DispatchCommand> commands = commandsOf(id);
@@ -388,10 +433,23 @@ public class DispatchService {
         if (ok) {
             batch.setStatus(DispatchStatuses.ROLLED_BACK);
             appendEvent(batch, "ROLLBACK", actor, detail);
+            int updated = batchMapper.update(null, new UpdateWrapper<DispatchBatch>()
+                    .eq("id", id)
+                    .eq("status", fromStatus)
+                    .set("status", DispatchStatuses.ROLLED_BACK)
+                    .set("updated_at", finishedAt)
+                    .set("events_json", batch.getEventsJson()));
+            if (updated == 0) {
+                throw new BizException(409, "Dispatch batch status changed, please retry");
+            }
         } else {
             appendEvent(batch, "ROLLBACK_FAILED", actor, detail);
+            batchMapper.update(null, new UpdateWrapper<DispatchBatch>()
+                    .eq("id", id)
+                    .eq("status", fromStatus)
+                    .set("updated_at", finishedAt)
+                    .set("events_json", batch.getEventsJson()));
         }
-        batchMapper.updateById(batch);
         log.info("Dispatch batch {} rollback: rolledBack={}, skipped={}, failed={}", id, rolledBack, skipped, failed);
         audit("DISPATCH_BATCH_ROLLBACK", id, ok ? "SUCCESS" : "FAILURE", detail);
         batch.setCommands(commands);

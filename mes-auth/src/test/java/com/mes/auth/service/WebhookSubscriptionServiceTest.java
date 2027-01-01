@@ -53,7 +53,7 @@ class WebhookSubscriptionServiceTest {
         });
         WebhookSubscriptionDTO dto = new WebhookSubscriptionDTO();
         dto.setName(" ERP Hook ");
-        dto.setUrl("https://example.test/mes/webhook");
+        dto.setUrl("https://203.0.113.10/mes/webhook");
         dto.setEventTypes(List.of("workorder.created", "workorder.created", "workorder.completed"));
         dto.setActive(true);
 
@@ -73,12 +73,12 @@ class WebhookSubscriptionServiceTest {
     void create_rejectsInvalidUrlAndEventType() {
         WebhookSubscriptionDTO badUrl = new WebhookSubscriptionDTO();
         badUrl.setName("hook");
-        badUrl.setUrl("ftp://example.test/hook");
+        badUrl.setUrl("ftp://203.0.113.10/hook");
         assertEquals(400, assertThrows(BizException.class, () -> service.create(badUrl)).getCode());
 
         WebhookSubscriptionDTO badEvent = new WebhookSubscriptionDTO();
         badEvent.setName("hook");
-        badEvent.setUrl("https://example.test/hook");
+        badEvent.setUrl("https://203.0.113.10/hook");
         badEvent.setEventTypes(List.of("BAD EVENT"));
         assertEquals(400, assertThrows(BizException.class, () -> service.create(badEvent)).getCode());
     }
@@ -88,7 +88,7 @@ class WebhookSubscriptionServiceTest {
         SysWebhookSubscription sub = new SysWebhookSubscription();
         sub.setId(5L);
         sub.setName("ERP");
-        sub.setUrl("https://example.test/hook");
+        sub.setUrl("https://203.0.113.10/hook");
         sub.setEventTypes("*");
         sub.setSecret("whsec_internal_secret");
         sub.setActive(1);

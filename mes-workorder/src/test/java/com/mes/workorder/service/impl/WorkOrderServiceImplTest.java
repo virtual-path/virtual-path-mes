@@ -44,6 +44,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -296,6 +297,7 @@ class WorkOrderServiceImplTest {
         when(inventoryRecordMapper.selectById(9L))
                 .thenReturn(stock(9L, 8L, new BigDecimal("140"), BigDecimal.ZERO, new BigDecimal("140")));
         when(workOrderMapper.updateById(any(WorkOrder.class))).thenReturn(1);
+        when(workOrderMapper.update(any(), any())).thenReturn(1);
 
         service.complete(2L);
 
@@ -308,7 +310,9 @@ class WorkOrderServiceImplTest {
         assertEquals(0, new BigDecimal("40").compareTo(tx.getQuantity()));
         assertEquals(0, new BigDecimal("140").compareTo(tx.getBalanceAfter()));
         assertEquals("WORK_ORDER", tx.getReferenceType());
-        verify(workOrderMapper, times(2)).updateById(any(WorkOrder.class));
+        // status transition uses conditional update; finished-stock posting uses updateById
+        verify(workOrderMapper, atLeastOnce()).update(any(), any());
+        verify(workOrderMapper, atLeastOnce()).updateById(any(WorkOrder.class));
     }
 
     @Test

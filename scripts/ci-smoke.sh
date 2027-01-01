@@ -59,15 +59,18 @@ for svc in "${SERVICES[@]}"; do
 done
 
 echo "==> 校验认证/权限链路（经网关全链路）"
+# CI/local smoke 默认凭据仅用于本地临时环境；生产/共享环境请通过 MES_SMOKE_USERNAME/MES_SMOKE_PASSWORD 显式注入。
+SMOKE_USERNAME="${MES_SMOKE_USERNAME:-admin}"
+SMOKE_PASSWORD="${MES_SMOKE_PASSWORD:-admin123}"
 LOGIN=$(curl -s -X POST http://localhost:9090/api/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"admin123"}')
+  -d "{\"username\":\"${SMOKE_USERNAME}\",\"password\":\"${SMOKE_PASSWORD}\"}")
 TOKEN=$(echo "$LOGIN" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["token"])' 2>/dev/null || true)
 if [ -z "$TOKEN" ]; then
   echo "FAIL: 登录失败: $LOGIN"
   exit 1
 fi
-echo "OK: 登录成功（admin/admin123）"
+echo "OK: 登录成功（${SMOKE_USERNAME}）"
 
 CODE=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:9090/api/workorder/planning/board \
   -H "Authorization: Bearer $TOKEN")

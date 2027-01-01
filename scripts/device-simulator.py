@@ -7,9 +7,9 @@ existing devices (or uses --devices) and periodically posts simulated telemetry
 to ``POST /api/dashboard/device/simulate``.
 
 Examples:
-    python scripts/device-simulator.py --once
-    python scripts/device-simulator.py --devices DEV-001,DEV-002 --interval 2
-    MES_PASSWORD=... python scripts/device-simulator.py --limit 10
+    MES_USERNAME=admin MES_PASSWORD=... python scripts/device-simulator.py --once
+    python scripts/device-simulator.py --username admin --password ... --devices DEV-001,DEV-002 --interval 2
+    MES_USERNAME=admin MES_PASSWORD=... python scripts/device-simulator.py --limit 10
 """
 from __future__ import annotations
 
@@ -91,10 +91,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Headless MES device simulator (HTTP channel)")
     parser.add_argument("--api", default=os.environ.get("MES_API_URL", "http://localhost:9090"),
                         help="API gateway base URL (default: http://localhost:9090)")
-    parser.add_argument("--username", default=os.environ.get("MES_USERNAME", "admin"),
-                        help="Login username (default: admin, or MES_USERNAME)")
-    parser.add_argument("--password", default=os.environ.get("MES_PASSWORD", "admin123"),
-                        help="Login password (default: admin123 for local demo, or MES_PASSWORD)")
+    parser.add_argument("--username", default=os.environ.get("MES_USERNAME"),
+                        help="Login username (required: --username or MES_USERNAME)")
+    parser.add_argument("--password", default=os.environ.get("MES_PASSWORD"),
+                        help="Login password (required: --password or MES_PASSWORD)")
     parser.add_argument("--devices", default="",
                         help="Comma-separated device codes to simulate (default: first N existing devices)")
     parser.add_argument("--limit", type=int, default=5,
@@ -110,6 +110,8 @@ def main() -> int:
     api = args.api.rstrip("/")
     if args.interval < 0.2:
         parser.error("--interval must be >= 0.2 seconds")
+    if not args.username or not args.password:
+        parser.error("credentials required: pass --username/--password or set MES_USERNAME/MES_PASSWORD")
 
     try:
         token = login(api, args.username, args.password)

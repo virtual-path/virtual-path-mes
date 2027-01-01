@@ -588,10 +588,45 @@ public sealed class OpcUaAdapter : IDeviceProtocolAdapter
 
     private static ApplicationConfiguration CreateApplicationConfiguration(OpcUaAdapterOptions options, int timeoutMs)
     {
+        // Local temp PKI store used by the OPC UA client for its own cert and trust lists.
+        // Not a shared/system trust store; provision trusted issuer/peer certs here for production.
         var pkiRoot = Path.Combine(Path.GetTempPath(), "virtual-path-mes", "device-gateway", "pki");
         foreach (var subDirectory in new[] { "own", "issuer", "trusted", "rejected" })
         {
             Directory.CreateDirectory(Path.Combine(pkiRoot, subDirectory));
+        }
+
+        var security = new SecurityConfiguration
+        {
+            ApplicationCertificate = new CertificateIdentifier
+            {
+                StoreType = CertificateStoreType.Directory,
+                StorePath = Path.Combine(pkiRoot, "own"),
+                SubjectName = "CN=Virtual Path MES Device Gateway"
+            },
+            TrustedIssuerCertificates = new CertificateTrustList
+            {
+                StoreType = CertificateStoreType.Directory,
+                StorePath = Path.Combine(pkiRoot, "issuer")
+            },
+            TrustedPeerCertificates = new CertificateTrustList
+            {
+                StoreType = CertificateStoreType.Directory,
+                StorePath = Path.Combine(pkiRoot, "trusted")
+            },
+            RejectedCertificateStore = new CertificateTrustList
+            {
+                StoreType = CertificateStoreType.Directory,
+                StorePath = Path.Combine(pkiRoot, "rejected")
+            },
+            MinimumCertificateKeySize = 2048
+        };
+
+        // Opt-in only (default false): auto-trusting unknown server certs is unsafe for production.
+        if (options.AutoAcceptUntrustedCertificates)
+        {
+            security.AutoAcceptUntrustedCertificates = true;
+            security.AddAppCertToTrustedStore = true;
         }
 
         return new ApplicationConfiguration
@@ -601,33 +636,7 @@ public sealed class OpcUaAdapter : IDeviceProtocolAdapter
                 : options.ApplicationName,
             ApplicationUri = $"urn:{Utils.GetHostName()}:VirtualPathMES:DeviceGateway",
             ApplicationType = ApplicationType.Client,
-            SecurityConfiguration = new SecurityConfiguration
-            {
-                ApplicationCertificate = new CertificateIdentifier
-                {
-                    StoreType = CertificateStoreType.Directory,
-                    StorePath = Path.Combine(pkiRoot, "own"),
-                    SubjectName = "CN=Virtual Path MES Device Gateway"
-                },
-                TrustedIssuerCertificates = new CertificateTrustList
-                {
-                    StoreType = CertificateStoreType.Directory,
-                    StorePath = Path.Combine(pkiRoot, "issuer")
-                },
-                TrustedPeerCertificates = new CertificateTrustList
-                {
-                    StoreType = CertificateStoreType.Directory,
-                    StorePath = Path.Combine(pkiRoot, "trusted")
-                },
-                RejectedCertificateStore = new CertificateTrustList
-                {
-                    StoreType = CertificateStoreType.Directory,
-                    StorePath = Path.Combine(pkiRoot, "rejected")
-                },
-                AutoAcceptUntrustedCertificates = true,
-                AddAppCertToTrustedStore = true,
-                MinimumCertificateKeySize = 2048
-            },
+            SecurityConfiguration = security,
             TransportConfigurations = new TransportConfigurationCollection(),
             TransportQuotas = new TransportQuotas
             {

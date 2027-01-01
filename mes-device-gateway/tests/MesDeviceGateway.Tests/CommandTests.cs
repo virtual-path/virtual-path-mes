@@ -547,6 +547,36 @@ public class CommandTests
         Assert.Equal(4, harness.Created.Sum(a => a.WriteCount));
     }
 
+    [Fact]
+    public async Task Execute_ActiveAdapterIoFailureUnregistersAdapterSoNextAttemptRecreates()
+    {
+        var harness = new Harness();
+        var config = harness.Config.Adapters[0];
+        var active = new InMemoryWritableAdapter(config)
+        {
+            Behavior = _ => throw new IOException("simulated socket break")
+        };
+        await active.ConnectAsync(CancellationToken.None);
+        harness.Active.Register(config.DeviceId, active);
+
+        var result = await harness.Service.ExecuteAsync(
+            Req("io-fail-1", "DEV-MB-01", "holding:40001", "10"), CancellationToken.None);
+
+        Assert.Equal(502, result.StatusCode);
+        Assert.False(result.Body.Acked);
+        Assert.Contains("simulated socket break", result.Body.Error);
+        // Active adapter was unregistered so a fresh adapter can be created on the next attempt.
+        Assert.False(harness.Active.TryGet(config.DeviceId, out _));
+
+        // Next attempt should create a transient adapter (and succeed with default behavior).
+        var retry = await harness.Service.ExecuteAsync(
+            Req("io-fail-2", "DEV-MB-01", "holding:40001", "11"), CancellationToken.None);
+        Assert.Equal(200, retry.StatusCode);
+        Assert.True(retry.Body.Acked);
+        Assert.Single(harness.Created); // only the retry created a transient adapter
+        Assert.Equal(1, harness.Created[0].WriteCount);
+    }
+
     /* ==================== Modbus TCP write path ==================== */
 
     [Theory]
@@ -692,6 +722,57 @@ public class CommandTests
         Assert.Equal(new ushort[] { 0x4148, 0x0000 }, server.Writes[0].Values);
         Assert.Equal(19, server.Writes[1].Address);
         Assert.Equal(new ushort[] { 1, 4464 }, server.Writes[1].Values);
+    }
+
+    [Fact]
+    public async Task ModbusAdapter_WritesFloat32AndUInt32HonorsSwapWords()
+    {
+        var holding = new ushort[32];
+        await using var server = new FakeModbusTcpServer(
+            (_, address, quantity) => Enumerable.Range(0, quantity).Select(i => holding[address + i]).ToArray(),
+            null,
+            (function, address, values) =>
+            {
+                if (function == 16)
+                {
+                    for (var i = 0; i < values.Length; i++) holding[address + i] = values[i];
+                }
+
+                return true;
+            });
+
+        var config = WriteConfig(server.Port);
+        config.ModbusTcp!.Metrics = new List<ModbusMetricOptions>
+        {
+            new() { Name = "pressure", Address = "holding:40010", DataType = "Float32", SwapWords = true },
+            new() { Name = "counter", Address = "holding:40020", DataType = "UInt32", SwapWords = true }
+        };
+
+        await using var adapter = new ModbusTcpAdapter(config);
+        await adapter.ConnectAsync(CancellationToken.None);
+
+        // 12.5f = 0x41480000 -> canonical [0x4148, 0x0000], swapped wire [0x0000, 0x4148]
+        var floatResult = await adapter.WriteAsync(
+            new DeviceWriteRequest("holding:40010", "Float32", "12.5", true), CancellationToken.None);
+        Assert.True(floatResult.Acked);
+        Assert.Equal("12.5", floatResult.Value);
+        Assert.Equal("12.5", floatResult.ReadbackValue);
+        Assert.Equal(0x0000, holding[9]);  // low word first on wire
+        Assert.Equal(0x4148, holding[10]); // high word second
+
+        // 70000 = 0x00011170 -> canonical [0x0001, 0x1170], swapped wire [0x1170, 0x0001]
+        var uintResult = await adapter.WriteAsync(
+            new DeviceWriteRequest("holding:40020", "UInt32", "70000", true), CancellationToken.None);
+        Assert.True(uintResult.Acked);
+        Assert.Equal("70000", uintResult.Value);
+        Assert.Equal("70000", uintResult.ReadbackValue);
+        Assert.Equal(4464, holding[19]); // low word 0x1170
+        Assert.Equal(1, holding[20]);    // high word 0x0001
+
+        Assert.Equal(2, server.Writes.Count);
+        Assert.All(server.Writes, write => Assert.Equal(16, write.Function));
+        Assert.Equal(new ushort[] { 0x0000, 0x4148 }, server.Writes[0].Values);
+        Assert.Equal(new ushort[] { 0x1170, 0x0001 }, server.Writes[1].Values);
     }
 
     [Fact]

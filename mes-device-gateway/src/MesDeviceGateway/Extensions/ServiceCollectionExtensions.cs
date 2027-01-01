@@ -35,6 +35,11 @@ public static class ServiceCollectionExtensions
                 config.Adapters = (config.Adapters ?? new List<AdapterConfig>()).Concat(loaded).ToList();
             }
 
+            if (config.DedupMaxEntries < 1)
+            {
+                throw new InvalidOperationException("Gateway:DedupMaxEntries must be at least 1.");
+            }
+
             return config;
         });
 

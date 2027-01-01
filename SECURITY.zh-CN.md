@@ -48,6 +48,7 @@
 - AI 变更操作必须经人工确认令牌（HMAC 绑定调用用户、工具名、参数与有效期，一次性 nonce 防重放），且服务端校验用户 JWT 权限；模型推理使用 ONNX，Pickle 回退默认禁用（仅 `AI_ALLOW_PICKLE_MODEL=true` 显式开启）
 - 个人设置独立存 `sys_user.settings`，不再复用 `avatar`；用户密码哈希不随 `/auth/info` 返回
 - MQTT 接入启用认证与授权：EMQX 内置数据库认证（`mes-gateway` 订阅账号、`mes-device` 发布账号）+ 默认拒绝 ACL，禁止匿名访问；1883 端口默认仅绑定 127.0.0.1（局域网设备接入需显式设置 `MQTT_BIND_ADDRESS=0.0.0.0`，并启用 TLS 与防火墙控制）
+- 设备网关命令端点（`POST /api/commands`）必须保护：配置 `Gateway:CommandApiKey` 共享密钥（通过 `X-Command-Key` 或 `Authorization: Bearer <key>` 传递），并/或置于受信反向代理与网络隔离之后；不要暴露给不可信网络。OPC UA 生产环境应使用 `Sign`/`SignAndEncrypt` 并显式信任证书（不要依赖自动信任）。
 - 基础设施默认凭据已移除：MySQL/Redis/InfluxDB/EMQX/MQTT 密码必须在 `.env` 中显式配置（缺失 compose 启动失败）；前端 nginx 下发安全响应头（CSP、X-Frame-Options、nosniff、Referrer-Policy、Permissions-Policy），AI 错误响应不暴露原始异常或内部细节
 
 - 结构化审计日志（`sys_audit_log`）记录认证、令牌生命周期、管理员变更、Webhook 操作与 AI 写操作确认，绝不记录密钥；应用接口只追加，默认保留 180 天（`mes.audit.retention-days`）

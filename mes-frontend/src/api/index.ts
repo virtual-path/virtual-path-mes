@@ -2,6 +2,19 @@ import axios from 'axios'
 import { getToken, removeToken } from '@/utils/auth'
 import { currentLocale, translate } from '@/i18n'
 
+let onUnauthorized: (() => void) | null = null
+export function setUnauthorizedHandler(handler: () => void) {
+  onUnauthorized = handler
+}
+
+function handleUnauthorized() {
+  removeToken()
+  onUnauthorized?.()
+  if (window.location.pathname !== '/login') {
+    window.location.href = '/login'
+  }
+}
+
 /**
  * 响应拦截器（下方）会把后端返回的**业务负载**直接作为 Promise 的解析值，
  * 而不是完整的 `AxiosResponse`。这里用声明合并把实例方法的返回值类型改成
@@ -65,14 +78,11 @@ request.interceptors.response.use(
     }
     if (code !== 200) {
       if (code === 401) {
-        removeToken()
-        if (window.location.pathname !== '/login') {
-          window.location.href = '/login'
-        }
+        handleUnauthorized()
       }
-      // 构造带响应结构的错误，便于业务层读取后端消息
-      const err = new Error(res.message || translate('请求失败 (code: {code})', { code })) as Error & { response?: unknown }
-      err.response = { data: res }
+      // 构造带响应结构的错误，便于业务读取错误消息
+      const err = new Error(res.message || translate('请求失败 (code: {code})', { code })) as Error & { response?: { status?: number; data?: unknown } }
+      err.response = { status: typeof code === 'number' ? code : undefined, data: res }
       return Promise.reject(err)
     }
     return res
@@ -81,11 +91,10 @@ request.interceptors.response.use(
     const response = error.response
     if (response) {
       if (response.status === 401) {
-        removeToken()
-        if (window.location.pathname !== '/login') {
-          window.location.href = '/login'
-        }
-        return Promise.reject(new Error(translate('未登录')))
+        handleUnauthorized()
+        const err = new Error(translate('未登录')) as Error & { response?: { status?: number; data?: unknown } }
+        err.response = { status: 401, data: response.data }
+        return Promise.reject(err)
       }
       // 后端/代理返回了内容：优先取 JSON 里的 message，否则给出友好提示
       let message: string

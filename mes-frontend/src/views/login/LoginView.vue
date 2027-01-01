@@ -164,7 +164,9 @@
                   @click="drawCaptcha"
                 >
                   <canvas ref="captchaRef" class="captcha-canvas" width="112" height="40"></canvas>
-                  <span class="captcha-refresh-icon"><el-icon :size="12"><Refresh /></el-icon></span>
+                  <span class="captcha-refresh-icon" aria-hidden="true">
+                    <el-icon :size="11"><Refresh /></el-icon>
+                  </span>
                 </button>
               </div>
             </el-form-item>
@@ -374,8 +376,11 @@ const handleLogin = async () => {
     loading.value = true
     try {
       await userStore.login(form.username, form.password, rememberMe.value)
-      ElMessage.success(t('登录成功'))
+      if (!userStore.token) {
+        throw new Error('Login response missing token')
+      }
       localStorage.setItem('mes-last-username', form.username)
+      ElMessage.success(t('登录成功'))
       router.push('/')
     } catch (error: any) {
       ElMessage.error(error?.response?.data?.message || error?.message || t('登录失败'))
@@ -769,18 +774,23 @@ onUnmounted(() => {
 .captcha-canvas { width: 100%; height: 100%; display: block; }
 .captcha-refresh-icon {
   position: absolute;
-  right: 4px;
-  bottom: 4px;
-  width: 18px;
-  height: 18px;
+  top: 3px;
+  right: 3px;
+  width: 16px;
+  height: 16px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 5px;
-  background: var(--bg-card);
+  border-radius: 4px;
+  background: transparent;
   color: var(--text-tertiary);
-  border: 1px solid var(--border-light);
-  opacity: 0.85;
+  border: none;
+  opacity: 0.55;
+  pointer-events: none;
+}
+.captcha-refresh:hover .captcha-refresh-icon {
+  opacity: 1;
+  color: var(--accent);
 }
 
 .form-options {

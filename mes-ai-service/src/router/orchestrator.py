@@ -163,25 +163,38 @@ class GenerateScenarioRequest(BaseModel):
 
 
 def _to_http_exception(exc: Exception) -> HTTPException:
-    """把编排器异常映射为 HTTP 响应（SimUnavailable→503 / SimNotFound→404 / SimValidationFailed→422）。"""
-    if isinstance(exc, SimUnavailable):
-        return HTTPException(status_code=503, detail=str(exc))
-    if isinstance(exc, SimNotFound):
-        return HTTPException(status_code=404, detail=str(exc))
+    """把编排异常映射为 HTTP 响应：保留 OrchestratorError 子类的 status_code/detail/code。"""
     if isinstance(exc, SimValidationFailed):
         return HTTPException(
-            status_code=422, detail={"message": str(exc), "violations": exc.violations}
+            status_code=int(getattr(exc, "status_code", 422) or 422),
+            detail={
+                "message": str(exc),
+                "violations": exc.violations,
+                **({"code": exc.code} if getattr(exc, "code", None) else {}),
+            },
         )
-    if isinstance(exc, SimRequestError):
-        return HTTPException(status_code=502, detail=str(exc))
-    if isinstance(exc, SimError):
-        return HTTPException(status_code=502, detail=str(exc))
-    if isinstance(exc, LLMUnavailable):
-        return HTTPException(status_code=503, detail=str(exc))
+    if isinstance(exc, OrchestratorError):
+        status_code = int(getattr(exc, "status_code", 500) or 500)
+        detail_text = str(exc)
+        exc_detail = getattr(exc, "detail", None)
+        code = getattr(exc, "code", None)
+        # Preserve status_code for all OrchestratorError subclasses. Keep detail as the
+        # exception message for backward compatibility; expose structured detail/code when present.
+        if code:
+            payload = {"message": detail_text}
+            if exc_detail:
+                payload["detail"] = exc_detail
+            payload["code"] = code
+            return HTTPException(status_code=status_code, detail=payload)
+        if exc_detail and exc_detail != detail_text:
+            # Keep backward-compatible string detail, but prefer the explicit detail when it is the
+            # intended user-facing message and the message is generic/empty.
+            if not detail_text:
+                return HTTPException(status_code=status_code, detail=exc_detail)
+        return HTTPException(status_code=status_code, detail=detail_text)
     if isinstance(exc, ValueError):
         return HTTPException(status_code=422, detail=str(exc))
     return HTTPException(status_code=500, detail="编排服务内部错误，请稍后重试")
-
 
 @router.post(
     "/scenarios:generate",
@@ -240,16 +253,8 @@ def generate_scenarios(
         )
     except HTTPException:
         raise
-    except (
-        SimUnavailable,
-        SimNotFound,
-        SimValidationFailed,
-        SimRequestError,
-        SimError,
-        LLMUnavailable,
-        ValueError,
-    ) as exc:
-        logger.warning("编排请求失败 [%s]: %s", type(exc).__name__, exc)
+    except (OrchestratorError, ValueError) as exc:
+        logger.warning("编排生成失败 [%s]: %s", type(exc).__name__, exc)
         raise _to_http_exception(exc) from exc
     except Exception as exc:  # pragma: no cover - 防御性兜底
         logger.exception("编排执行异常: %s", exc)

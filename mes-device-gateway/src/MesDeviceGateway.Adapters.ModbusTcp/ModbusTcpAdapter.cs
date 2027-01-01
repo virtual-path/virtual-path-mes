@@ -146,17 +146,20 @@ public sealed class ModbusTcpAdapter : IDeviceProtocolAdapter
                 $"Value '{request.Value}' cannot be encoded as {request.DataType}: {encodeError}");
         }
 
-        var readBackCount = (ushort)registers.Length;
-        if (registers.Length == 1)
+        var swapWords = ResolveSwapWords(options, address);
+        var writeRegisters = ToModbusOrder(registers, swapWords);
+
+        var readBackCount = (ushort)writeRegisters.Length;
+        if (writeRegisters.Length == 1)
         {
             await _client.WriteSingleRegisterAsync(
-                    options.UnitId, address.Offset, registers[0], Config.TimeoutMs, cancellationToken)
+                    options.UnitId, address.Offset, writeRegisters[0], Config.TimeoutMs, cancellationToken)
                 .ConfigureAwait(false);
         }
         else
         {
             await _client.WriteMultipleRegistersAsync(
-                    options.UnitId, address.Offset, registers, Config.TimeoutMs, cancellationToken)
+                    options.UnitId, address.Offset, writeRegisters, Config.TimeoutMs, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -168,7 +171,7 @@ public sealed class ModbusTcpAdapter : IDeviceProtocolAdapter
                     ModbusRegisterType.HoldingRegister, options.UnitId, address.Offset, readBackCount,
                     Config.TimeoutMs, cancellationToken)
                 .ConfigureAwait(false);
-            readback = FormatRegisters(readRegisters, dataType.Value);
+            readback = FormatRegisters(readRegisters, dataType.Value, swapWords);
         }
 
         return DeviceWriteResult.Success(written, readback);
@@ -270,15 +273,44 @@ public sealed class ModbusTcpAdapter : IDeviceProtocolAdapter
     private static ushort[] SplitWords(uint value)
         => new[] { (ushort)(value >> 16), (ushort)(value & 0xFFFF) };
 
-    private static string FormatRegisters(ushort[] registers, ModbusDataType dataType)
+    /// <summary>
+    /// Converts canonical (high-word-first) 32-bit register order to the device wire order.
+    /// When swapWords is true the device expects low word first.
+    /// </summary>
+    private static ushort[] ToModbusOrder(ushort[] canonicalRegisters, bool swapWords)
+    {
+        if (!swapWords || canonicalRegisters.Length != 2)
+        {
+            return canonicalRegisters;
+        }
+
+        return new[] { canonicalRegisters[1], canonicalRegisters[0] };
+    }
+
+    private static bool ResolveSwapWords(ModbusTcpAdapterOptions options, ModbusAddress address)
+    {
+        foreach (var metric in options.Metrics ?? new List<ModbusMetricOptions>())
+        {
+            if (ModbusAddressParser.TryParse(metric.Address, options.RegisterType, out var metricAddress) &&
+                metricAddress.Type == address.Type &&
+                metricAddress.Offset == address.Offset)
+            {
+                return metric.SwapWords;
+            }
+        }
+
+        return false;
+    }
+
+    private static string FormatRegisters(ushort[] registers, ModbusDataType dataType, bool swapWords = false)
     {
         if (dataType == ModbusDataType.Float32)
         {
-            var floatValue = BitConverter.Int32BitsToSingle(unchecked((int)CombineUInt32(registers, false)));
+            var floatValue = BitConverter.Int32BitsToSingle(unchecked((int)CombineUInt32(registers, swapWords)));
             return floatValue.ToString("R", CultureInfo.InvariantCulture);
         }
 
-        var raw = DecodeRegisters(registers, dataType, false);
+        var raw = DecodeRegisters(registers, dataType, swapWords);
         return ((long)raw).ToString(CultureInfo.InvariantCulture);
     }
 

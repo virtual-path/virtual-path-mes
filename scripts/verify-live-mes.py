@@ -23,9 +23,9 @@ Checks performed (all through the gateway with a real JWT):
   MANUAL, degraded list, escalate + resolve, persistence via GET endpoints.
 
 Usage:
-    py -3 scripts/verify-live-mes.py
-    py -3 scripts/verify-live-mes.py --base-url http://localhost:9090 --skip-ws
-    MES_USERNAME=admin MES_PASSWORD=admin123 py -3 scripts/verify-live-mes.py
+    MES_USERNAME=admin MES_PASSWORD=... py -3 scripts/verify-live-mes.py
+    MES_USERNAME=admin MES_PASSWORD=... py -3 scripts/verify-live-mes.py --base-url http://localhost:9090 --skip-ws
+    MES_USERNAME=admin MES_PASSWORD=... MES_WS_ORIGIN=http://localhost:3000 py -3 scripts/verify-live-mes.py
 
 Prints ``[PASS]`` / ``[FAIL]`` / ``[SKIP]`` per check and exits non-zero when
 any check fails.  Only requires Python 3.10+ with ``httpx`` (plus
@@ -1110,7 +1110,7 @@ def section_exceptions(checks: Checks, client: httpx.Client, headers: Dict[str, 
 
 
 def section_websocket(
-    checks: Checks, client: httpx.Client, headers: Dict[str, str], token: str, base_url: str
+    checks: Checks, client: httpx.Client, headers: Dict[str, str], token: str, base_url: str, ws_origin: str = "http://localhost:3000"
 ) -> None:
     print("\n== M5 real-time sync: Kafka mes-device-data -> WebSocket twin.point.update ==", flush=True)
     try:
@@ -1129,9 +1129,10 @@ def section_websocket(
 
     websocket_conn = None
     try:
+        ws_origin = (ws_origin or "http://localhost:3000").strip()
         try:
             websocket_conn = websocket.create_connection(
-                ws_url, timeout=10, origin="http://localhost:3000", suppress_origin=False
+                ws_url, timeout=10, origin=ws_origin, suppress_origin=False
             )
         except Exception as exc:
             checks.check("WebSocket /api/ws/dashboard connects through the gateway with JWT", False, f"{type(exc).__name__}: {exc}")
@@ -1226,9 +1227,14 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         default=os.environ.get("MES_GATEWAY_URL", "http://localhost:9090"),
         help="API gateway base URL (default: %(default)s)",
     )
-    parser.add_argument("--username", default=os.environ.get("MES_USERNAME", "admin"), help="login username (default: %(default)s)")
-    parser.add_argument("--password", default=os.environ.get("MES_PASSWORD", "admin123"), help="login password (default: admin123 / MES_PASSWORD)")
+    parser.add_argument("--username", default=os.environ.get("MES_USERNAME"), help="login username (required: --username or MES_USERNAME)")
+    parser.add_argument("--password", default=os.environ.get("MES_PASSWORD"), help="login password (required: --password or MES_PASSWORD)")
     parser.add_argument("--skip-ws", action="store_true", help="skip the Kafka -> WebSocket realtime check")
+    parser.add_argument(
+        "--ws-origin",
+        default=os.environ.get("MES_WS_ORIGIN", "http://localhost:3000"),
+        help="Origin header for the WebSocket handshake (default: %(default)s or MES_WS_ORIGIN)",
+    )
     parser.add_argument("--timeout", type=float, default=120.0, help="default HTTP timeout in seconds (default: %(default)s)")
     return parser.parse_args(argv)
 
@@ -1236,6 +1242,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
 def main(argv: Optional[List[str]] = None) -> int:
     args = parse_args(argv)
     checks = Checks()
+    if not args.username or not args.password:
+        print(
+            "[FAIL] credentials required: pass --username/--password or set MES_USERNAME/MES_PASSWORD",
+            flush=True,
+        )
+        return 2
     env_values = load_dotenv(ENV_FILE)
     if not EXAMPLE_SCENARIO.is_file():
         print(f"[FAIL] scenario example not found: {EXAMPLE_SCENARIO}", flush=True)
@@ -1264,7 +1276,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             binding_id = section_bindings(checks, client, headers)
             if binding_id and not args.skip_ws:
                 try:
-                    section_websocket(checks, client, headers, token, args.base_url)
+                    section_websocket(checks, client, headers, token, args.base_url, args.ws_origin)
                 except Exception as exc:
                     checks.check("WebSocket section completed without unexpected error", False, f"{type(exc).__name__}: {exc}")
             elif args.skip_ws:

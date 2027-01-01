@@ -139,11 +139,16 @@ public class AuthService {
      * @param token JWT令牌
      */
     public void logout(String token) {
-        tokenBlacklist.blacklist(stripBearer(token));
+        Long userId = UserContext.getUserId();
+        boolean blacklisted = tokenBlacklist.blacklist(stripBearer(token));
+        if (!blacklisted) {
+            log.warn("登出时 Token 未加入黑名单（可能已过期/无效或 Redis 不可用），仍将清理上下文并返回成功: userId={}", userId);
+        }
+        // Explicitly clear request context (TokenAuthFilter also clears in finally).
+        UserContext.clear();
         if (auditService != null) {
-            Long userId = UserContext.getUserId();
             auditService.record("auth.logout", "user", userId == null ? null : String.valueOf(userId),
-                    "SUCCESS", Map.of());
+                    "SUCCESS", Map.of("blacklisted", String.valueOf(blacklisted)));
         }
     }
 

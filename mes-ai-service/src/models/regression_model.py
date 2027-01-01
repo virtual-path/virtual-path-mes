@@ -4,7 +4,6 @@
 不再返回编造的 1000.0 产量。
 """
 import os
-import pickle
 import logging
 from typing import Dict, List, Optional
 
@@ -63,7 +62,7 @@ class ProductionPredictor:
     def _try_load(self, path: Optional[str]):
         if not path:
             self.load_error = "未配置模型路径 (model.production.onnx_path)"
-            logger.error("%s 模型不可用: %s", self.MODEL_NAME, self.load_error)
+            logger.error("%s 模型不可用: %s；将保持规则/降级模式（无模型预测）", self.MODEL_NAME, self.load_error)
             return
         resolved = self._resolve_path(path)
         if os.path.exists(resolved):
@@ -75,27 +74,18 @@ class ProductionPredictor:
                 self.load_error = f"ONNX 模型加载失败({resolved}): {e}"
                 logger.exception("ONNX 模型加载失败: %s", resolved)
         else:
-            logger.warning("ONNX 模型文件不存在: %s，尝试 Pickle", resolved)
-        if os.environ.get("AI_ALLOW_PICKLE_MODEL", "").strip().lower() in ("1", "true", "yes", "on"):
-            pkl_path = resolved.replace(".onnx", ".pkl")
-            if os.path.exists(pkl_path):
-                try:
-                    with open(pkl_path, "rb") as f:
-                        self.model = pickle.load(f)
-                    logger.warning("已按 AI_ALLOW_PICKLE_MODEL 显式配置加载 Pickle 模型: %s", pkl_path)
-                    return
-                except Exception as e:  # noqa: BLE001
-                    self.load_error = f"Pickle 模型加载失败({pkl_path}): {e}"
-                    logger.exception("Pickle 模型加载失败: %s", pkl_path)
-        else:
+            self.load_error = f"模型文件不存在: {resolved}"
             logger.warning(
-                "ONNX 模型不可用，已禁用 Pickle 回退: %s（如需启用请显式设置 AI_ALLOW_PICKLE_MODEL=true）",
+                "ONNX 模型文件不存在: %s；已禁用不安全的 Pickle 回退，将保持规则/降级模式（无模型预测）",
                 resolved,
             )
         if not self.load_error:
-            self.load_error = f"模型文件不存在: {resolved}"
-        logger.error("%s 模型加载失败: %s（预测接口将返回 503，不会返回任何编造结果）",
-                     self.MODEL_NAME, self.load_error)
+            self.load_error = f"模型文件不可用: {resolved}"
+        logger.error(
+            "%s 模型加载失败: %s；预测接口将返回 503，不会返回任何假预测值",
+            self.MODEL_NAME,
+            self.load_error,
+        )
 
     def _load_onnx(self, path: str):
         try:

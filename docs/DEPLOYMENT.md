@@ -170,6 +170,8 @@ EMQX runs with username/password authentication (built-in database) and a defaul
 | `AI_ALLOW_PICKLE_MODEL` | - | `false` | Allow legacy Pickle model fallback when ONNX is missing (not recommended) |
 | `MQTT_BIND_ADDRESS` | - | `127.0.0.1` | Host bind address for EMQX MQTT 1883; set `0.0.0.0` only for LAN devices behind TLS/firewall controls |
 
+> Gateway whitelist default (code): `MES_SECURITY_WHITELIST` defaults to `/api/auth/login,/api/auth/register,/api/auth/oidc/**,/actuator/health,/actuator/prometheus,/api/ai/api/v1/health`. If you override it (for example in `docker-compose.dev.yml`), keep `/api/auth/oidc/**` when OIDC is enabled and keep `/actuator/prometheus` only when you intentionally expose Prometheus scraping through the gateway on a trusted network.
+
 > Container-to-container variables (`MYSQL_HOST`/`REDIS_HOST`/`KAFKA_BOOTSTRAP_SERVERS`/`MES_*_URI`, etc.) are injected centrally through the compose `x-common-env` anchor; **there is no need to set them in `.env`, and you should not**. For local development, you can use `npm run dev` to automatically generate random secrets in `.env` and orchestrate the infrastructure (see the [Development Guide](DEVELOPMENT.md)).
 
 ---
@@ -296,7 +298,8 @@ Or copy adapter objects into `Gateway:Adapters` in `appsettings.json`. After edi
 Security notes:
 
 - Keep MQTT 1883 bound to `127.0.0.1` unless LAN devices require it with TLS / firewall controls.
-- OPC UA `None` security is for evaluation / isolated networks; use `Sign` or `SignAndEncrypt` with trusted certificates in production.
+- OPC UA `None` security is for evaluation / isolated networks; use `Sign` or `SignAndEncrypt` with trusted certificates in production. Configure and trust OPC UA server/client certificates explicitly (do not rely on auto-trust in production); accept only certificates you control or have reviewed.
+- Protect `POST /api/commands` on the device gateway. Configure a shared key (`Gateway:CommandApiKey` / `Gateway__CommandApiKey`, sent as `X-Command-Key` or `Authorization: Bearer <key>`), and/or place the gateway behind a trusted reverse proxy and network isolation. Never expose the command endpoint directly to untrusted networks.
 - The SECS/GEM adapter baseline covers status polling; S6F11 event reports and full GEM host features are not implemented yet.
 
 For local end-to-end testing, the WPF simulator exposes a Modbus TCP slave (default `127.0.0.1:1502`) and a passive HSMS-SS endpoint (default `127.0.0.1:5000`); enable them in its Protocol Simulation panel and use `templates/local-wpf-simulator.json`.

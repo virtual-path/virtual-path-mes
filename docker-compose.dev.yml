@@ -66,7 +66,7 @@ services:
       # 网关仅绑定 127.0.0.1，前面有可信 Nginx/反向代理时按 X-Forwarded-For 限流
       RATE_LIMIT_TRUST_FORWARDED_FOR: "true"
       # 网关 JWT 白名单：登录/注册、网关健康检查、AI 健康检查
-      MES_SECURITY_WHITELIST: ${MES_SECURITY_WHITELIST:-/api/auth/login,/api/auth/register,/actuator/health,/api/ai/api/v1/health}
+      MES_SECURITY_WHITELIST: ${MES_SECURITY_WHITELIST:-/api/auth/login,/api/auth/register,/api/auth/oidc/**,/actuator/health,/actuator/prometheus,/api/ai/api/v1/health}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET 未设置，请在 .env 中配置（长度 >= 32）}
     depends_on:
       mes-auth:

@@ -115,6 +115,7 @@ class DispatchControllerTest {
             batches.put(batch.getId(), batch);
             return 1;
         });
+        lenient().when(batchMapper.update(any(), any())).thenAnswer(inv -> 1);
         lenient().when(batchMapper.selectById(any())).thenAnswer(inv -> batches.get(((Number) inv.getArgument(0)).longValue()));
         lenient().when(batchMapper.selectCount(any())).thenReturn(0L);
         lenient().when(batchMapper.selectList(any())).thenAnswer(inv -> new ArrayList<>(batches.values()));

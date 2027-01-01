@@ -19,6 +19,9 @@ import './styles/basic-lists.scss'
 import './utils/echarts'
 import { vPermission } from './directives/permission'
 import { useSettingsStore } from './stores/settings'
+import { useUserStore } from './stores/user'
+import { usePermissionStore } from './stores/permission'
+import { setUnauthorizedHandler } from './api'
 import i18n, { initI18n } from './i18n'
 
 const app = createApp(App)
@@ -39,6 +42,15 @@ app.directive('permission', vPermission)
 // 先应用本地缓存的语言 / 外观 / 日志偏好，避免首屏闪烁
 initI18n()
 useSettingsStore(pinia).initSettings()
+
+setUnauthorizedHandler(() => {
+  const userStore = useUserStore(pinia)
+  const permissionStore = usePermissionStore(pinia)
+  userStore.token = ''
+  userStore.userInfo = null
+  userStore.roles = []
+  permissionStore.reset()
+})
 
 app.mount('#app')
 

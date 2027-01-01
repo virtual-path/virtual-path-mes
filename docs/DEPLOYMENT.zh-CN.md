@@ -172,6 +172,8 @@ EMQX 启用用户名口令认证（内置数据库）与默认拒绝 ACL，匿�
 
 > 容器内互连变量（`MYSQL_HOST`/`REDIS_HOST`/`KAFKA_BOOTSTRAP_SERVERS`/`MES_*_URI` 等）已由 compose 的 `x-common-env` 锚点统一注入，**无需也不要在 `.env` 中重复设置**。本地开发可使用 `npm run dev` 自动生成 `.env` 随机密钥并编排基础设施（详见 [开发指南](DEVELOPMENT.zh-CN.md)）。
 
+> 网关白名单默认值（代码）：`MES_SECURITY_WHITELIST` 默认为 `/api/auth/login,/api/auth/register,/api/auth/oidc/**,/actuator/health,/actuator/prometheus,/api/ai/api/v1/health`。如在覆盖（例如 `docker-compose.dev.yml`）中重写该值，请在启用 OIDC 时保留 `/api/auth/oidc/**`；仅在受信网络中通过网关暴露 Prometheus 抓取时才保留 `/actuator/prometheus`。
+
 ---
 
 ## 5. 镜像与构建加速（国内服务器）
@@ -295,8 +297,9 @@ Gateway__AdapterConfigFile="../../templates/local-wpf-simulator.json" dotnet run
 
 安全说明：
 
-- MQTT 1883 默认仅绑定 `127.0.0.1`，除非局域网设备接入并启用 TLS / 防火墙控制。
-- OPC UA `None` 安全模式仅适用于评估或隔离网络；生产环境请使用 `Sign` / `SignAndEncrypt` 并信任证书。
+- MQTT 1883 默认绑定 `127.0.0.1`；除非局域网设备接入并启用 TLS / 防火墙控制。
+- OPC UA `None` 安全模式仅适用于评估或隔离网络；生产环境应使用 `Sign` / `SignAndEncrypt` 并配置信任证书。需显式配置信任 OPC UA 服务端/客户端证书（生产环境不要依赖自动信任），只接受你掌控或已审核的证书。
+- 必须保护设备网关的 `POST /api/commands`（写入命令）。配置共享密钥（`Gateway:CommandApiKey` / `Gateway__CommandApiKey`，通过 `X-Command-Key` 或 `Authorization: Bearer <key>` 传递），并/或将网关置于受信反向代理与网络隔离之后。不要将命令端点直接暴露给不可信网络。
 - SECS/GEM 适配器基线覆盖状态轮询；暂未实现 S6F11 事件报告与完整 GEM Host 功能。
 
 本地端到端测试：WPF 模拟器提供 Modbus TCP 从站（默认 `127.0.0.1:1502`）与 HSMS-SS 被动端（默认 `127.0.0.1:5000`），在其「协议模拟」面板启用后配合 `templates/local-wpf-simulator.json` 使用。

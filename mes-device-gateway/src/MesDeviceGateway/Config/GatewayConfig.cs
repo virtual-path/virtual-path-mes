@@ -88,6 +88,19 @@ public class GatewayConfig
     public string AdapterConfigFile { get; set; } = string.Empty;
 
     /// <summary>
+    /// Optional shared secret for POST /api/commands.
+    /// When non-empty, callers must send the same value in X-Command-Key or Authorization: Bearer &lt;key&gt;.
+    /// When empty, the endpoint stays backward-compatible but unauthenticated (log a strong warning).
+    /// Env: Gateway__CommandApiKey / MES_Gateway__CommandApiKey.
+    /// </summary>
+    public string CommandApiKey { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Max number of deduplication keys kept in memory by DataCleanseService (prevents unbounded growth).
+    /// </summary>
+    public int DedupMaxEntries { get; set; } = 50000;
+
+    /// <summary>
     /// 工业协议适配器列表（Modbus TCP / OPC UA / SECS-GEM），也可通过 Gateway__Adapters__0__* 环境变量注入。
     /// </summary>
     public List<AdapterConfig> Adapters { get; set; } = new();

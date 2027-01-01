@@ -73,7 +73,7 @@ docker run -p 127.0.0.1:8087:8087 \
 
 > Notes: The image uses the official PyPI source by default; builds in mainland China can use `--build-arg PIP_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple`.
 > Tables are created automatically inside the container (`CREATE TABLE IF NOT EXISTS`); no manual SQL import is required.
-> Model files are located in `src/models/saved_models/`: ONNX is loaded first; the legacy Pickle fallback is disabled by default and can only be enabled explicitly with `AI_ALLOW_PICKLE_MODEL=true` (not recommended; Pickle files are no longer committed).
+> Model files are located in `src/models/saved_models/`: ONNX models are loaded when present. Unsafe Pickle model loading is not supported; if ONNX is missing, the service stays in rule-based/degraded mode (no model predictions) with a clear warning.
 > **Scenario orchestrator in Docker**: the image build context is `./mes-ai-service`, so the Scenario v1 contract is not baked into the image. `docker-compose.prod.yml` mounts `./contracts/sim:/app/contracts/sim:ro` and sets `SIM_CONTRACTS_DIR=/app/contracts/sim` + `SIM_SERVICE_URL` (`http://mes-sim:8090` by default). For a standalone container, mount the same directory read-only and pass `-e SIM_CONTRACTS_DIR=/app/contracts/sim -e SIM_SERVICE_URL=http://<sim-host>:8090`.
 
 ### Local Development
@@ -241,7 +241,7 @@ server:
 
 model:
   quality:
-    onnx_path: "src/models/saved_models/quality_predict.onnx"    # Pickle fallback disabled unless AI_ALLOW_PICKLE_MODEL=true
+    onnx_path: "src/models/saved_models/quality_predict.onnx"    # ONNX only; missing model => rule-based/degraded mode
     version: "1.0.0"
   production:
     onnx_path: "src/models/saved_models/output_predict.onnx"
@@ -280,7 +280,7 @@ feature:
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` / `REDIS_DB` | No | `localhost` / `6379` / empty / `0` | Shared logout blacklist, caches, LLM rate limit, confirmation replay protection |
 | `AI_HOST` / `AI_PORT` | No | `127.0.0.1` / `8087` | Listen overrides; the Docker image and production compose explicitly set `AI_HOST=0.0.0.0` inside the container |
 | `AI_CONFIRM_TTL_SECONDS` | No | `300` | Mutating-tool confirmation token lifetime in seconds |
-| `AI_ALLOW_PICKLE_MODEL` | No | `false` | Enable legacy Pickle model fallback when ONNX is unavailable (not recommended) |
+| `AI_METRICS_TOKEN` | No | - | Shared secret for `GET /metrics`; when set, requests must provide matching `X-Metrics-Token` (or `Authorization: Bearer <token>`). When unset, `/metrics` remains available but the service logs a warning. |
 | `ZHIPU_API_KEY` | No | - | Zhipu AI key; LLM features degrade when empty |
 | `CORS_ALLOWED_ORIGINS` | No | `http://localhost:3000,http://localhost:5173` | Allowed browser origins |
 | `AI_ENABLE_DOCS` | No | `false` | Expose JWT-protected `/docs`, `/redoc` and `/openapi.json` |
@@ -485,7 +485,7 @@ py -3 scripts/e2e_sim_orchestrator.py
 - **Pluggable LLM providers**: `LLM_PROVIDER=auto|zhipu|openai|ollama|mock` with OpenAI-compatible/Ollama endpoints and input guardrails (`llm.max_input_chars`).
 - **Predictive maintenance**: `POST /api/v1/predictive/anomaly` (MAD/z-score) and `POST /api/v1/predictive/rul` (linear degradation RUL) with configurable thresholds in `config.yaml`.
 - **Knowledge base management**: `GET/POST /api/v1/agent/kb/documents`, `DELETE /api/v1/agent/kb/documents/{id}` with chunked ingestion and persistence to `knowledge/custom.json`.
-- **Metrics and guardrails**: `GET /metrics` (Prometheus text) and `GET /api/v1/metrics` (JSON) for request counts, LLM calls/latency, token usage and guardrail rejections.
+- **Metrics and guardrails**: `GET /metrics` (Prometheus text, optional shared-secret protection via `AI_METRICS_TOKEN` / `X-Metrics-Token`) and `GET /api/v1/metrics` (JWT-protected JSON) for request counts, LLM calls/latency, token usage and guardrail rejections.
 - **Evaluation harness**: `py mes-ai-service/evals/run_eval.py --provider reference|mock` measures tool accuracy, keyword coverage and EN/ZH adherence.
 - **Audit**: AI write confirmations and KB ingestion/deletion write `sys_audit_log` entries via `services/audit_store.py`.
 - **Scenario orchestrator (M4)**: `POST /orchestrator/scenarios:generate`, `GET /orchestrator/runs`, `GET /orchestrator/runs/{runId}`, `POST /orchestrator/runs/{runId}/approve` — schema-gated LLM configuration JSON / JSON Patch, repair loops, multi-variant sim runs, deterministic KPI scoring (also from native sim `aggregate` KPI names), `AI <goal>` snapshots and JSON traces; approval persists `approved`/`approvedAt`/`approvedBy` and emits an `ai.orchestrator.approve` audit event; exposed through the gateway as `/api/ai/orchestrator/**`. Live verification: `py -3 scripts/e2e_sim_orchestrator.py`. See the orchestrator section above.

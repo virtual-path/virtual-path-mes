@@ -293,12 +293,12 @@ WPF 模拟器不包含 OPC UA 服务器模拟；OPC UA 适配器请连接真实�
 
 ## 8. 安全检查清单
 
-- OPC UA 密码及其他密钥通过环境变量、Docker secrets 或 `dotnet user-secrets` 注入，切勿提交到模板或 appsettings 文件。
-- MQTT 1883 默认仅绑定 `127.0.0.1`，除非局域网设备接入并启用 TLS / 防火墙控制。
-- 生产环境优先使用 OPC UA `Sign` / `SignAndEncrypt` 并信任证书；仅在隔离评估网络中使用 `None`。
-- 将 PLC、OPC UA 服务器与 HSMS 设备部署在分段的 OT 网络中，仅暴露网关主机与轮询所需端口。
-- 网关适配器为只读轮询客户端，不写寄存器、不调用 OPC UA 方法、不发送 SECS 命令。
-- `GET /api/adapters` 仅暴露运行状态（不含主机、凭据或报文）；请在网络层保护网关管理端口。
+- OPC UA 密码及其他密钥通过环境变量、Docker secrets 或 `dotnet user-secrets` 注入，不要提交到模板或 appsettings 文件。
+- MQTT 1883 默认绑定 `127.0.0.1`；除非局域网设备接入并启用 TLS / 防火墙控制。
+- 生产环境优先使用 OPC UA `Sign` / `SignAndEncrypt` 并配置信任证书；仅在隔离评估网络使用 `None`。需显式配置信任 OPC UA 服务端/客户端证书（生产环境不要依赖自动信任），只接受你掌控或已审核的证书。
+- 将 PLC、OPC UA 服务器与 HSMS 设备放在分段的 OT 网络中，仅暴露网关所需的轮询主机端口。
+- 必须保护 `POST /api/commands`（设备命令端点）。配置共享密钥（`Gateway:CommandApiKey` / `Gateway__CommandApiKey`，通过 `X-Command-Key` 或 `Authorization: Bearer <key>` 传递），并/或将网关置于受信反向代理与网络隔离之后。不要将命令端点直接暴露给不可信网络。
+- 适配器默认轮询遥测；如启用命令写入，应限制为已授权调用方，并由后端白名单/业务规则校验。
 
 ---
 

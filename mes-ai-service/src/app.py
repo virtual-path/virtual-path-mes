@@ -1,10 +1,12 @@
 """FastAPI 应用构建模块"""
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.openapi.utils import get_openapi
+from fastapi.responses import Response
+import secrets
 
 from src.security import verify_token
 from src.schemas.schemas import ModelStatusResponse
@@ -116,10 +118,31 @@ def create_app() -> FastAPI:
     async def health_check():
         return {"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
 
+    metrics_token = (
+        os.getenv("AI_METRICS_TOKEN", "").strip()
+        or str((config.get("metrics") or {}).get("token") or "").strip()
+    )
+    if not metrics_token:
+        logger.warning(
+            "AI_METRICS_TOKEN 未设置：/metrics 将不要求认证（仅建议在受信内网使用）。"
+            "请通过环境变量 AI_METRICS_TOKEN 配置共享密钥以保护指标端点。"
+        )
+
+    def _verify_metrics_access(request: Request) -> None:
+        if not metrics_token:
+            return
+        provided = (request.headers.get("x-metrics-token") or "").strip()
+        if not provided:
+            auth = (request.headers.get("authorization") or "").strip()
+            if auth.lower().startswith("bearer "):
+                provided = auth[7:].strip()
+        if not provided or not secrets.compare_digest(provided, metrics_token):
+            raise HTTPException(status_code=401, detail="Unauthorized metrics access")
+
     @app.get("/metrics", include_in_schema=False)
-    async def prometheus_metrics():
+    async def prometheus_metrics(request: Request):
         """Prometheus text exposition (scrape on internal network only)."""
-        from fastapi.responses import Response
+        _verify_metrics_access(request)
         return Response(content=render_prometheus(), media_type="text/plain; version=0.0.4; charset=utf-8")
 
     @app.get("/api/v1/metrics", dependencies=auth_deps)

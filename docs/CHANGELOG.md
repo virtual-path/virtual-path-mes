@@ -14,6 +14,16 @@ Virtual Path MES - The Virtual Path MES System
 
 ## Unreleased
 
+### Security / correctness fixes and hardening
+
+- - **Auth/webhook hardening**: blocked webhook SSRF destinations (localhost/private/link-local/multicast/metadata and unresolved hosts) with transport-side defense in depth; OIDC account linking now requires verified email before binding to an existing local account by email; gateway JWT validation now requires a non-negative integer `tokenVersion` claim (downstream still revalidates status/version/blacklist); menu ADMIN bypass reads DB role; logout logs blacklist-write failures explicitly; Redis blacklist SHA-256 fallback now fails fast (no hashCode fallback).
+- - **Device gateway hardening**: `POST /api/commands` supports optional shared-secret auth (`Gateway:CommandApiKey`, `X-Command-Key` / Bearer) with startup warning when unset; OPC UA auto-accept of untrusted certs is configurable and defaults to off; Modbus 32-bit write/readback now honors `SwapWords`; failed I/O unregisters stale active adapters; dedup cache enforces a configurable max size.
+- - **Frontend auth/UX fixes**: OIDC callback clears broken session state on profile-load failure; login no longer reports success without a token; router handles missing `getUserInfo()` result and dedupes concurrent loads; permission loading is retry-safe and `v-permission` reacts to async permission changes; 401 handling clears Pinia/local auth state consistently; login captcha refresh icon no longer obscures captcha digits/input; fixed broken `OidcCallbackView.vue` closing tags.
+- - **AI/scripts hardening**: removed unsafe pickle model fallback (ONNX-only load path; missing model degrades safely); orchestrator maps all `OrchestratorError` status/detail/code consistently; `/metrics` supports optional shared-token protection; removed leaked password literal from config comment; scripts require explicit credentials / configurable WS origin (no hardcoded admin/admin123 defaults).
+- - **Business correctness**: work-order status transitions/report completion/approve/delete use guarded conditional updates with quantity consistency checks; planning `saveOrder` rejects frozen/released desync moves; dispatch batch transitions are transactional/conditional; process template code uniqueness/step sequencing and quality create/pass/fail validation tightened; exception evaluation wrapped in a transaction.
+- - **Docs/config alignment**: migration docs aligned to V2-V29 (including V5_5/V6_1/V10_1) and manual-start prerequisites clarified; `docker-compose.dev.yml` whitelist aligned with gateway defaults (OIDC/prometheus); device-gateway command/OPC UA security notes added; unsupported README performance claims softened; `.env.example` includes `MES_GATEWAY_COMMAND_API_KEY`.
+
+
 ### Integration, Operations, Shop-floor and AI Roadmap Delivery
 
 - **Operator mode UI refresh**: redesigned `/operator` with dark/light theme tokens, header controls (online status, offline queue sync badge, theme/language/return), responsive three-column layout, progress ring and KPI tiles, quick report panel and traceability timeline; updated BarcodeScanner styling and OIDC callback theme tokens

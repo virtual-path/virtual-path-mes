@@ -1,27 +1,34 @@
 import type { Directive, DirectiveBinding } from 'vue'
 import { usePermissionStore } from '@/stores/permission'
 
+type PermissionEl = HTMLElement & {
+  __vp_unsub__?: () => void
+  __vp_code__?: string
+}
+
+const applyPermission = (el: PermissionEl) => {
+  const permissionStore = usePermissionStore()
+  const code = el.__vp_code__ || ''
+  el.style.display = permissionStore.hasPermission(code) ? '' : 'none'
+}
+
 export const vPermission: Directive = {
-  mounted(el: HTMLElement, binding: DirectiveBinding) {
-    const permissionCode = binding.value
-    
-    // Get permission store
+  mounted(el: PermissionEl, binding: DirectiveBinding) {
+    el.__vp_code__ = binding.value
+    applyPermission(el)
     const permissionStore = usePermissionStore()
-    
-    // Check if has permission
-    if (!permissionStore.hasPermission(permissionCode)) {
-      el.style.display = 'none'
-    }
+    el.__vp_unsub__ = permissionStore.$subscribe(() => {
+      applyPermission(el)
+    })
   },
-  updated(el: HTMLElement, binding: DirectiveBinding) {
-    const permissionCode = binding.value
-    const permissionStore = usePermissionStore()
-    
-    if (!permissionStore.hasPermission(permissionCode)) {
-      el.style.display = 'none'
-    } else {
-      el.style.display = ''
-    }
+  updated(el: PermissionEl, binding: DirectiveBinding) {
+    el.__vp_code__ = binding.value
+    applyPermission(el)
+  },
+  unmounted(el: PermissionEl) {
+    el.__vp_unsub__?.()
+    delete el.__vp_unsub__
+    delete el.__vp_code__
   }
 }
 

@@ -205,12 +205,77 @@ public class WebhookSubscriptionService {
             if (uri.getHost() == null || uri.getHost().isBlank()) {
                 throw new BizException(400, "Webhook URL 缺少主机名");
             }
+            assertSafeWebhookDestination(uri);
         } catch (BizException e) {
             throw e;
         } catch (Exception e) {
             throw new BizException(400, "Webhook URL 格式无效");
         }
         return url;
+    }
+
+    /**
+     * SSRF guard: reject localhost/loopback/private/link-local/multicast/metadata destinations.
+     * Resolves hostnames to prevent literal and DNS-resolved internal targets.
+     */
+    static void assertSafeWebhookDestination(URI uri) {
+        if (uri == null) {
+            throw new BizException(400, "Webhook URL 格式无效");
+        }
+        String host = uri.getHost();
+        if (host == null || host.isBlank()) {
+            throw new BizException(400, "Webhook URL 缺少主机名");
+        }
+        String normalizedHost = host.trim().toLowerCase();
+        if ("localhost".equals(normalizedHost) || normalizedHost.endsWith(".localhost")) {
+            throw new BizException(400, "Webhook URL 不允许访问本地或内网地址");
+        }
+        try {
+            java.net.InetAddress[] addresses = java.net.InetAddress.getAllByName(normalizedHost);
+            if (addresses == null || addresses.length == 0) {
+                throw new BizException(400, "Webhook URL 主机名无法解析或不安全");
+            }
+            for (java.net.InetAddress addr : addresses) {
+                if (isBlockedAddress(addr)) {
+                    throw new BizException(400, "Webhook URL 不允许访问本地或内网地址");
+                }
+            }
+        } catch (BizException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BizException(400, "Webhook URL 主机名无法解析或不安全");
+        }
+    }
+
+    private static boolean isBlockedAddress(java.net.InetAddress addr) {
+        if (addr.isAnyLocalAddress() || addr.isLoopbackAddress() || addr.isLinkLocalAddress()
+                || addr.isSiteLocalAddress() || addr.isMulticastAddress()) {
+            return true;
+        }
+        byte[] bytes = addr.getAddress();
+        if (addr instanceof java.net.Inet4Address) {
+            int b0 = bytes[0] & 0xff;
+            int b1 = bytes[1] & 0xff;
+            int b2 = bytes[2] & 0xff;
+            int b3 = bytes[3] & 0xff;
+            // explicit metadata endpoint 169.254.169.254
+            if (b0 == 169 && b1 == 254 && b2 == 169 && b3 == 254) {
+                return true;
+            }
+            return false;
+        }
+        if (addr instanceof java.net.Inet6Address) {
+            int b0 = bytes[0] & 0xff;
+            // fc00::/7 (ULA) - not covered by Inet6Address.isSiteLocalAddress()
+            if ((b0 & 0xfe) == 0xfc) {
+                return true;
+            }
+            // fe80::/10 link-local (defensive; isLinkLocalAddress should catch)
+            if (b0 == 0xfe && ((bytes[1] & 0xff) & 0xc0) == 0x80) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private String validateSecret(String raw) {

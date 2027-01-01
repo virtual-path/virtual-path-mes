@@ -89,15 +89,55 @@ try
     // -> {accepted, acked, value, readbackValue, error}
     // 400 参数非法 / 404 未配置设备 / 422 协议不支持写（SECS-GEM 等）/ 502 设备写入或回读失败 / 200 已确认
     var commandService = app.Services.GetRequiredService<DeviceCommandService>();
+    var gatewayConfig = app.Services.GetRequiredService<GatewayConfig>();
+    var commandApiKey = gatewayConfig.CommandApiKey?.Trim();
     app.MapPost("/api/commands", async (MesDeviceGateway.Models.DeviceCommandRequest? request, CancellationToken ct) =>
     {
         var result = await commandService.ExecuteAsync(request, ct);
         return Results.Json(result.Body, statusCode: result.StatusCode);
+    }).AddEndpointFilter(async (context, next) =>
+    {
+        if (string.IsNullOrEmpty(commandApiKey))
+        {
+            return await next(context);
+        }
+
+        var http = context.HttpContext;
+        string? provided = null;
+        if (http.Request.Headers.TryGetValue("X-Command-Key", out var headerValue))
+        {
+            provided = headerValue.ToString().Trim();
+        }
+
+        if (string.IsNullOrEmpty(provided))
+        {
+            var auth = http.Request.Headers.Authorization.ToString();
+            const string bearerPrefix = "Bearer ";
+            if (auth.StartsWith(bearerPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                provided = auth[bearerPrefix.Length..].Trim();
+            }
+        }
+
+        if (!string.IsNullOrEmpty(provided) && string.Equals(provided, commandApiKey, StringComparison.Ordinal))
+        {
+            return await next(context);
+        }
+
+        Log.Warning("Rejected /api/commands request: missing or invalid command API key from {RemoteIp}",
+            http.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+        return Results.Json(new { accepted = false, acked = false, value = (string?)null, readbackValue = (string?)null, error = "unauthorized: missing or invalid command API key" }, statusCode: 401);
     }).AllowAnonymous();
 
     // MQTT 凭据为可选项：未配置时以匿名方式连接（EMQX 默认未开启认证时可用）；
     // 生产环境应通过环境变量 Gateway__MqttUsername / Gateway__MqttPassword 注入凭据。
-    var gatewayConfig = app.Services.GetRequiredService<GatewayConfig>();
+    if (string.IsNullOrWhiteSpace(gatewayConfig.CommandApiKey))
+    {
+        Log.Warning(
+            "SECURITY WARNING: Gateway:CommandApiKey is not configured. POST /api/commands is UNAUTHENTICATED and accepts write commands from any network client. " +
+            "Set Gateway__CommandApiKey (or MES_Gateway__CommandApiKey) to require X-Command-Key or Authorization: Bearer <key>.");
+    }
+
     if (string.IsNullOrWhiteSpace(gatewayConfig.MqttUsername))
     {
         Log.Warning(

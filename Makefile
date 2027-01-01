@@ -37,7 +37,7 @@ help:
 	@echo "make infra   - 启动基础设施（MySQL/Redis/InfluxDB/Kafka/Zookeeper/EMQX）"
 	@echo "make backend - 编译并后台启动 6 个 Java 服务"
 	@echo "make ai      - 后台启动 AI 服务 (:8087)"
-	@echo "make frontend- 安装依赖并后台启动前端 (:3000)"
+	@echo "make frontend  安装依赖并后台启动前端 (:3000)"
 	@echo "make gateway - 后台启动 .NET 设备网关 (:5000)"
 	@echo "make all     - 等价 make dev"
 	@echo "make migrate - 按版本顺序执行 SQL 迁移（sort -V）"
@@ -90,7 +90,7 @@ docker-down:
 migrate:
 	@for f in $$(ls sql/V*.sql | sort -V); do \
 		echo "==> $$f"; \
-		mysql -uroot -p$$MYSQL_ROOT_PASSWORD --default-character-set=utf8mb4 mes_db < "$$f" || break; \
+		MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -uroot --default-character-set=utf8mb4 mes_db < "$$f" || break; \
 	done
 
 # ---------- Java Backend ----------

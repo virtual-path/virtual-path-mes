@@ -14,6 +14,16 @@ Virtual Path MES - 虚拟路径MES系统
 
 ## 未发布
 
+### 安全 / 正确性修复与加固
+
+- - **认证/Webhook 加固**：Webhook URL 增加 SSRF 目标校验（localhost/私网/link-local/组播/metadata 及未解析主机名）并在发送侧做安全防线；OIDC 账号邮箱绑定时仅当 `email_verified` 为真时才关联现有本地账号；gateway JWT 校验要求非负整数 `tokenVersion`（下游仍继续 DB 角色/版本/状态/黑名单复核）；菜单权限 ADMIN 判断改为读取 DB 角色；logout 对 blacklist 写失败时显式记录告警；Redis blacklist 的 SHA-256 回退失败改为 fail-fast。
+- - **设备网关加固**：`POST /api/commands` 支持可选共享密钥认证（`Gateway:CommandApiKey`，`X-Command-Key` / Bearer，未配置时兼容但启动强告警）；OPC UA 默认关闭不受信证书自动信任；Modbus 32-bit 写入/回读遵循 `SwapWords`；I/O 失败后使旧活动适配器失效；dedup 缓存增加可配置上限。
+- - **前端认证/交互修复**：OIDC 回调拉取信息失败时清理 token/Pinia 会话；login 无法拿到 token 不再提示成功；路由守卫对 `getUserInfo()` 空返回值做清理并去重权限并发加载；权限加载失败可重试/`v-permission` 响应异步权限变化；401 统一清理 Pinia/本地登录态；登录页验证码刷新图标不再遮挡数字/输入框；修复 `OidcCallbackView.vue` 缺失闭合标签回归。
+- - **AI/脚本加固**：移除不安全 pickle 模型回退加载（只支持 ONNX，缺失模型降级安全处理/503）；orchestrator 统一保留 `OrchestratorError` 的 `status_code/detail/code`；`/metrics` 支持可选共享密钥保护；移除配置里历史密码文本注释；脚本移除默认 `admin/admin123` 凭据并支持 WS origin/环境变量配置。
+- - **业务正确性**：工单状态流转/报工完成转态/审批放行/删除改为条件式并发控制，并加强报工数量一致性与上限校验；排产 `saveOrder` 拒绝冻结/已发布工单导致的工站脱节；派工批次状态转换使用事务+条件式更新；工艺模板编码唯一性/步序回填与质量创建/合格/报废参数增强；异常评估 `evaluate()` 事务化。
+- - **文档/配置对齐**：迁移说明对齐 V2-V29（包含 `V5_5/V6_1/V10_1`）并补充手工启动前提；`docker-compose.dev.yml` 与 gateway 安全白名单对齐（含 OIDC/Prometheus）；补充设备网关命令接口/OPC UA 安全说明；README 弱化未经验证的性能宣传数字；`.env.example` 增加 `MES_GATEWAY_COMMAND_API_KEY`。
+
+
 ### 集成、运营、车间体验与 AI 路线图交付
 
 - **操作员模式 UI 焕新**：重构 `/operator` 页面，完整使用深色/浅色主题变量，新增顶部控制栏（在线状态、离线队列同步角标、主题/语言切换、返回主界面）、响应式三栏布局、环形进度与指标卡、快速报工面板及追溯时间线；同步优化 BarcodeScanner 样式与 OIDC 回调页主题配色

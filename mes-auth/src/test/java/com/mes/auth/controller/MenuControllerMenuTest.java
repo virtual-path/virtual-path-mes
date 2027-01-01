@@ -4,7 +4,9 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mes.common.entity.Menu;
+import com.mes.common.entity.SysUserAuth;
 import com.mes.common.mapper.MenuMapper;
+import com.mes.common.mapper.SysUserAuthMapper;
 import com.mes.common.result.Result;
 import com.mes.common.security.CurrentUser;
 import com.mes.common.security.PermissionService;
@@ -41,6 +43,7 @@ class MenuControllerMenuTest {
 
     private MenuMapper menuMapper;
     private PermissionService permissionService;
+    private SysUserAuthMapper sysUserAuthMapper;
     private MenuController controller;
 
     private final Menu parent = menu(1L, 0L, "workorder", "工单管理");
@@ -61,7 +64,8 @@ class MenuControllerMenuTest {
     void setUp() {
         menuMapper = mock(MenuMapper.class);
         permissionService = mock(PermissionService.class);
-        controller = new MenuController(menuMapper, permissionService);
+        sysUserAuthMapper = mock(SysUserAuthMapper.class);
+        controller = new MenuController(menuMapper, permissionService, sysUserAuthMapper);
         allMenus = List.of(parent, visibleChild, hiddenChild);
         UserContext.set(new CurrentUser(7L, "alice", "USER"));
     }
@@ -134,6 +138,10 @@ class MenuControllerMenuTest {
     @Test
     void adminGetsFullMenuTreeWithoutSecondQuery() {
         UserContext.set(new CurrentUser(1L, "root", "ADMIN"));
+        SysUserAuth adminUser = new SysUserAuth();
+        adminUser.setId(1L);
+        adminUser.setRole("ADMIN");
+        when(sysUserAuthMapper.selectById(1L)).thenReturn(adminUser);
         AtomicInteger call = new AtomicInteger();
         when(menuMapper.selectList(any(Wrapper.class))).thenAnswer(inv -> {
             call.incrementAndGet();

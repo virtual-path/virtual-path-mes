@@ -139,6 +139,14 @@ public class ProcessTemplateServiceImpl implements ProcessTemplateService {
             throw new BizException("已发布的模板不能直接修改，请先创建新版本");
         }
 
+        Long codeCount = processTemplateMapper.selectCount(
+                new LambdaQueryWrapper<ProcessTemplate>()
+                        .eq(ProcessTemplate::getTemplateCode, dto.getTemplateCode())
+                        .ne(ProcessTemplate::getId, id));
+        if (codeCount != null && codeCount > 0) {
+            throw new BizException("模板编码 " + dto.getTemplateCode() + " 已存在，请使用不同的编码");
+        }
+
         var updateWrapper = new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<ProcessTemplate>()
                 .set("template_name", dto.getTemplateName())
                 .set("template_code", dto.getTemplateCode())
@@ -318,12 +326,12 @@ public class ProcessTemplateServiceImpl implements ProcessTemplateService {
     public Result<Void> delete(Long id, Long userId) {
         ProcessTemplate template = getById(id);
         if (template == null) {
-            return Result.error("模板不存在");
+            throw new BizException("模板不存在");
         }
 
         // 只有 DRAFT 状态可删除
         if (!"DRAFT".equals(template.getStatus())) {
-            return Result.error("只有草稿状态的模板可删除");
+            throw new BizException("只有草稿状态的模板可删除");
         }
 
         // 物理删除参数
@@ -425,9 +433,13 @@ public class ProcessTemplateServiceImpl implements ProcessTemplateService {
         step.setDurationMin(dto.getDurationMin());
         step.setSequence(dto.getSequence());
         if (step.getSequence() == null) {
-            Long maxSeq = processStepMapper.selectCount(
-                    new LambdaQueryWrapper<ProcessStep>().eq(ProcessStep::getTemplateId, dto.getTemplateId()));
-            step.setSequence(maxSeq == null ? 1 : maxSeq.intValue() + 1);
+            ProcessStep maxStep = processStepMapper.selectOne(
+                    new LambdaQueryWrapper<ProcessStep>()
+                            .eq(ProcessStep::getTemplateId, dto.getTemplateId())
+                            .orderByDesc(ProcessStep::getSequence)
+                            .last("LIMIT 1"));
+            int nextSeq = (maxStep == null || maxStep.getSequence() == null) ? 1 : maxStep.getSequence() + 1;
+            step.setSequence(nextSeq);
         }
         processStepMapper.insert(step);
         return step.getId();

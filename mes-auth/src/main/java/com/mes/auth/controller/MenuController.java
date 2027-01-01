@@ -2,7 +2,9 @@ package com.mes.auth.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mes.common.entity.Menu;
+import com.mes.common.entity.SysUserAuth;
 import com.mes.common.mapper.MenuMapper;
+import com.mes.common.mapper.SysUserAuthMapper;
 import com.mes.common.result.Result;
 import com.mes.common.security.PermissionService;
 import com.mes.common.security.RequireRole;
@@ -28,6 +30,7 @@ public class MenuController {
 
     private final MenuMapper menuMapper;
     private final PermissionService permissionService;
+    private final SysUserAuthMapper sysUserAuthMapper;
 
     /**
      * 获取当前用户菜单（按角色权限码过滤，ADMIN 全量）
@@ -41,7 +44,7 @@ public class MenuController {
                 .orderByAsc(Menu::getSort)
         );
 
-        if (UserContext.isAuthenticated() && !"ADMIN".equalsIgnoreCase(UserContext.getRole())) {
+        if (UserContext.isAuthenticated() && !isCurrentUserAdmin()) {
             Set<String> allowed = permissionService.permissionsOf(UserContext.getUserId());
             // 1) 先按权限码过滤出用户真正可见的菜单
             Set<Long> visibleIds = allMenus.stream()
@@ -85,6 +88,23 @@ public class MenuController {
         }
         
         return Result.ok(topMenus);
+    }
+
+    /**
+     * ADMIN bypass uses DB role (consistent with PermissionService) instead of trusting JWT role.
+     */
+    private boolean isCurrentUserAdmin() {
+        Long userId = UserContext.getUserId();
+        if (userId == null) {
+            return false;
+        }
+        try {
+            SysUserAuth dbUser = sysUserAuthMapper.selectById(userId);
+            return dbUser != null && "ADMIN".equalsIgnoreCase(dbUser.getRole());
+        } catch (Exception e) {
+            // Conservative: do not grant ADMIN bypass when DB role cannot be confirmed.
+            return false;
+        }
     }
 
     /**

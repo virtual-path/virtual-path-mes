@@ -4,7 +4,6 @@ import base64
 import hashlib
 import hmac
 import json
-import pickle
 import time
 
 import pytest
@@ -280,36 +279,40 @@ def test_spc_loads_spec_through_backend_api(monkeypatch):
     assert spec["target"] == 80.0
 
 
-# ---------------- Pickle model fallback disabled by default ----------------
+# ---------------- Pickle model fallback removed (unsafe deserialization) ----------------
 
-def test_quality_pickle_fallback_disabled_by_default(tmp_path, monkeypatch):
+def test_quality_pickle_fallback_never_loaded(tmp_path, monkeypatch):
     monkeypatch.delenv("AI_ALLOW_PICKLE_MODEL", raising=False)
     onnx = tmp_path / "quality_predict.onnx"
-    (tmp_path / "quality_predict.pkl").write_bytes(pickle.dumps({"x": 1}))
+    # Even if a .pkl is present, it must never be deserialized.
+    (tmp_path / "quality_predict.pkl").write_bytes(b"not-a-real-pickle")
 
     predictor = QualityPredictor(str(onnx))
 
     assert predictor.backend == "none"
     assert predictor.is_loaded is False
+    assert predictor.load_error
 
 
-def test_production_pickle_fallback_disabled_by_default(tmp_path, monkeypatch):
+def test_production_pickle_fallback_never_loaded(tmp_path, monkeypatch):
     monkeypatch.delenv("AI_ALLOW_PICKLE_MODEL", raising=False)
     onnx = tmp_path / "output_predict.onnx"
-    (tmp_path / "output_predict.pkl").write_bytes(pickle.dumps({"x": 1}))
+    (tmp_path / "output_predict.pkl").write_bytes(b"not-a-real-pickle")
 
     predictor = ProductionPredictor(str(onnx))
 
     assert predictor.backend == "none"
     assert predictor.is_loaded is False
+    assert predictor.load_error
 
 
-def test_pickle_fallback_requires_explicit_opt_in(tmp_path, monkeypatch):
+def test_pickle_fallback_env_var_is_ignored(tmp_path, monkeypatch):
+    # AI_ALLOW_PICKLE_MODEL is ignored/harmless; pickle must never be loaded.
     monkeypatch.setenv("AI_ALLOW_PICKLE_MODEL", "true")
     onnx = tmp_path / "quality_predict.onnx"
-    (tmp_path / "quality_predict.pkl").write_bytes(pickle.dumps({"x": 1}))
+    (tmp_path / "quality_predict.pkl").write_bytes(b"not-a-real-pickle")
 
     predictor = QualityPredictor(str(onnx))
 
-    assert predictor.backend == "pickle"
-    assert predictor.is_loaded is True
+    assert predictor.backend == "none"
+    assert predictor.is_loaded is False

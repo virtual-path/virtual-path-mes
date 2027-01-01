@@ -56,9 +56,9 @@
 
 系统原生支持 **简体中文 / English** 双语：所有页面、弹窗、图表、Element Plus 组件与 AI 回复都随当前界面语言实时切换，无需刷新页面。
 
-| 2000+ | 10000+/s | 6 | 95% | 2 | AI Agent |
+| 多设备接入 | 事件驱动消息链路 | 6 | AI 辅助质量分析 | 2 | AI Agent |
 |:---:|:---:|:---:|:---:|:---:|:---:|
-| 设备并发连接 | MQTT / Kafka 吞吐 | Java 微服务 | 质量预测准确率 | 内置语言 | 工具调用助理 |
+| MQTT 设备接入 | Kafka / MQTT 管道 | Java 微服务 | 预测与 SPC 分析流程 | 内置语言 | 工具调用助手 |
 
 ---
 
@@ -330,14 +330,19 @@ npm run dev:down                # 停止应用进程并关闭基础设施
 ### 手动启动（备选）
 
 ```bash
-# ① 编译后端
+# ① 准备环境（必需密钥 + 连接配置）
+#    本地 Java 服务与 AI 服务会自动读取仓库根目录 .env。
+npm run dev:init
+# 确认基础设施已运行，且数据库已初始化（可参见 npm run dev / docs/DEVELOPMENT.zh-CN.md）。
+
+# ② 编译后端
 mvn clean package -DskipTests
 
-# ② 启动基础设施
+# ③ 启动基础设施
 docker compose up -d
 
-# ③ 启动 Java 服务（JWT_SECRET 需保持一致；本地服务会自动读取根目录 .env）
-export JWT_SECRET=your-jwt-secret-at-least-32-chars-long
+# ④ 启动 Java 服务（所有服务必须使用相同的 JWT_SECRET；不能只设置 JWT_SECRET）
+#    还需要：.env 中的数据库/Redis/Influx/MQTT 等配置必须与当前基础设施一致。不要只 export JWT_SECRET。
 java -jar mes-auth/target/mes-auth-1.0.0-SNAPSHOT.jar
 java -jar mes-workorder/target/mes-workorder-1.0.0-SNAPSHOT.jar
 java -jar mes-process/target/mes-process-1.0.0-SNAPSHOT.jar
@@ -345,10 +350,16 @@ java -jar mes-quality/target/mes-quality-1.0.0-SNAPSHOT.jar
 java -jar mes-dashboard/target/mes-dashboard-1.0.0-SNAPSHOT.jar
 java -jar mes-gateway/target/mes-gateway-1.0.0-SNAPSHOT.jar
 
-# ④ 启动 .NET 设备网关
+# ⑤ 启动 AI 服务（可选，但启用 AI 功能时必需）
+cd mes-ai-service
+python -m venv .venv && . .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python -m src.main
+
+# ⑥ 启动 .NET 设备网关
 cd mes-device-gateway/src/MesDeviceGateway && dotnet run
 
-# ⑤ 启动前端
+# ⑦ 启动前端
 cd mes-frontend && npm install && npm run dev
 ```
 

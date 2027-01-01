@@ -15,6 +15,7 @@ import com.mes.dashboard.mapper.MaintenanceProposalMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
@@ -64,6 +65,7 @@ public class ExceptionService {
 
     /* ==================== Evaluate ==================== */
 
+    @Transactional(rollbackFor = Exception.class)
     public ExceptionCase evaluate(EvaluateRequest request) {
         if (request == null) {
             throw new BizException(400, "Request body is required");
